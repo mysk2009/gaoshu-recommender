@@ -125,9 +125,32 @@ def validate_app(app, expected_arch):
             % (expected_arch, actual_arch)
         )
 
-    manifests = sorted((app / "Contents").rglob("runtime/manifest.json"))
+    contents = app / "Contents"
+    manifests = sorted(contents.rglob("runtime/manifest.json"))
     if len(manifests) != 1:
-        raise SystemExit("expected one bundled runtime manifest")
+        for bundle_dir in ("Resources", "Frameworks", "MacOS"):
+            for relative in ("runtime", "runtime/manifest.json"):
+                candidate = contents / bundle_dir / relative
+                print(
+                    "BUNDLE_PATH=%s exists=%s symlink=%s"
+                    % (
+                        candidate.relative_to(app),
+                        candidate.exists(),
+                        candidate.is_symlink(),
+                    ),
+                    flush=True,
+                )
+        workpath = BUILD / "GaoshuTiku-macos"
+        for toc_name in ("Analysis-00.toc", "COLLECT-00.toc", "BUNDLE-00.toc"):
+            toc = workpath / toc_name
+            if not toc.is_file():
+                continue
+            for line in toc.read_text(encoding="utf-8", errors="replace").splitlines():
+                if "manifest.json" in line:
+                    print("BUNDLE_TOC_%s=%s" % (toc_name, line), flush=True)
+        raise SystemExit(
+            "expected one bundled runtime manifest, found %d" % len(manifests)
+        )
     manifest = json.loads(manifests[0].read_text(encoding="utf-8"))
     runtime_root = manifests[0].parent
     web_roots = sorted((app / "Contents").rglob("web/dist"))
