@@ -1,0 +1,1383 @@
+/* ==========================================================================
+   高阶视觉层（premium）
+   ---------------------------------------------------------------------------
+   目标：一眼看上去像花钱买的正版软件——深空渐变背景、玻璃卡片、光标跟随光晕、
+   3D 倾斜、按钮光扫、数字滚动。
+   只影响观感，不动任何业务逻辑。
+   要回到朴素版：删掉 main.jsx 里这一行 import 即可，别的都不用动。
+   ========================================================================== */
+
+:root {
+  --p-brand-1: #6366F1;   /* 靛蓝 */
+  --p-brand-2: #38BDF8;   /* 天青 */
+  --p-brand-3: #A855F7;   /* 紫 */
+  --p-ink: #0F172A;
+  --p-shadow-sm: 0 1px 2px rgba(15, 23, 42, .05);
+  --p-shadow-md: 0 2px 6px rgba(15, 23, 42, .05), 0 14px 34px -16px rgba(15, 23, 42, .22);
+  --p-shadow-lg: 0 4px 10px rgba(15, 23, 42, .06), 0 28px 60px -26px rgba(15, 23, 42, .32);
+  --p-glass: rgba(255, 255, 255, .72);
+  --p-glass-line: rgba(255, 255, 255, .70);
+}
+
+/* ---------- 1. 背景：深空渐变 + 缓慢漂移的彩色光雾 ---------- */
+.shell {
+  background-color: #F6F8FC;
+  background-image:
+    radial-gradient(1200px 700px at 12% -10%, rgba(99, 102, 241, .20), transparent 62%),
+    radial-gradient(1000px 620px at 88% 4%, rgba(56, 189, 248, .18), transparent 64%),
+    radial-gradient(900px 640px at 50% 108%, rgba(168, 85, 247, .14), transparent 66%),
+    linear-gradient(180deg, #F7F9FD 0%, #FBFCFE 44%, #FDFCFA 100%);
+  background-repeat: no-repeat;
+}
+
+@keyframes pDrift {
+  0%   { transform: translate3d(-3%, -2%, 0) scale(1); }
+  50%  { transform: translate3d(3%, 2%, 0) scale(1.10); }
+  100% { transform: translate3d(-3%, -2%, 0) scale(1); }
+}
+
+@keyframes pDrift2 {
+  0%   { transform: translate3d(2%, 3%, 0) scale(1.06); }
+  50%  { transform: translate3d(-3%, -2%, 0) scale(.98); }
+  100% { transform: translate3d(2%, 3%, 0) scale(1.06); }
+}
+
+/* 两层彩色光雾，各自缓慢漂移，压在最底下 */
+.shell::after {
+  content: "";
+  position: fixed;
+  inset: -25%;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(680px 480px at 28% 32%, rgba(99, 102, 241, .16), transparent 62%),
+    radial-gradient(600px 440px at 74% 66%, rgba(56, 189, 248, .15), transparent 64%);
+  filter: blur(46px);
+  animation: pDrift 30s ease-in-out infinite;
+}
+
+.shell::before {
+  content: "";
+  position: fixed;
+  inset: -20%;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(620px 420px at 62% 22%, rgba(168, 85, 247, .13), transparent 64%),
+    radial-gradient(560px 400px at 20% 78%, rgba(52, 211, 153, .10), transparent 66%);
+  filter: blur(52px);
+  animation: pDrift2 38s ease-in-out infinite;
+}
+
+/* 光标跟随的柔光：JS 只需更新 --mx / --my 两个变量 */
+.p-cursor-glow {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    520px circle at var(--mx, 50%) var(--my, 18%),
+    rgba(99, 102, 241, .12),
+    rgba(56, 189, 248, .06) 38%,
+    transparent 66%
+  );
+  transition: background .18s linear;
+}
+
+/* ---------- 2. 顶栏：更强的毛玻璃 ---------- */
+.masthead {
+  background: rgba(255, 255, 255, .58) !important;
+  backdrop-filter: saturate(180%) blur(18px);
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
+  border-bottom: 1px solid rgba(15, 23, 42, .06);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .60), 0 10px 30px -20px rgba(15, 23, 42, .30);
+}
+
+.nav a {
+  border-radius: 999px;
+  padding: 8px 18px;
+}
+
+.nav a.active {
+  background: linear-gradient(135deg, rgba(99, 102, 241, .14), rgba(56, 189, 248, .12));
+  color: var(--accent-deep);
+}
+
+/* ---------- 3. 首页 hero：大渐变 + 内部光斑 + 浮动装饰 ---------- */
+.wb-hero {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--p-glass-line);
+  border-radius: 26px;
+  background:
+    radial-gradient(720px 320px at 84% -30%, rgba(99, 102, 241, .28), transparent 66%),
+    radial-gradient(560px 300px at 10% 120%, rgba(56, 189, 248, .24), transparent 68%),
+    linear-gradient(135deg, rgba(255, 255, 255, .94) 0%, rgba(246, 249, 255, .90) 52%, rgba(252, 250, 246, .92) 100%);
+  box-shadow: var(--p-shadow-md);
+  backdrop-filter: blur(10px) saturate(150%);
+  -webkit-backdrop-filter: blur(10px) saturate(150%);
+}
+
+/* hero 上一圈很淡的描边高光，像玻璃边缘 */
+.wb-hero::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(135deg, rgba(255, 255, 255, .55), transparent 38%);
+  opacity: .8;
+}
+
+.wb-hero-figure {
+  /* ∫ 的竖笔画上下都超出字形框，line-height:1 会把它裁掉，这里给足余量 */
+  font-size: 44px;
+  line-height: 1.4;
+  padding: 4px 6px 4px 0;
+  overflow: visible;
+  max-width: 40%;
+  background-image: linear-gradient(135deg, rgba(99, 102, 241, .34), rgba(56, 189, 248, .22));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+  filter: drop-shadow(0 6px 18px rgba(99, 102, 241, .18));
+}
+
+/* ---------- 4. 入口卡片：玻璃 + 渐变描边 + 跟随光标倾斜 ---------- */
+.wb-tile,
+.settings-hub-card {
+  position: relative;
+  background: var(--p-glass) !important;
+  border: 1px solid rgba(255, 255, 255, .72) !important;
+  border-radius: 20px;
+  box-shadow: var(--p-shadow-md);
+  backdrop-filter: blur(16px) saturate(170%);
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
+  transform-style: preserve-3d;
+  will-change: transform;
+  transition:
+    transform .22s cubic-bezier(.22, .61, .36, 1),
+    box-shadow .28s ease,
+    border-color .28s ease;
+}
+
+/* 悬停时的渐变描边（用遮罩挖空，只留 1px 边） */
+.wb-tile::after,
+.settings-hub-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  background: linear-gradient(135deg, rgba(99, 102, 241, .65), rgba(56, 189, 248, .45) 46%, rgba(168, 85, 247, .35) 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  transition: opacity .28s ease;
+}
+
+.wb-tile:hover,
+.settings-hub-card:hover {
+  box-shadow: var(--p-shadow-lg);
+}
+
+.wb-tile:hover::after,
+.settings-hub-card:hover::after { opacity: 1; }
+
+/* 图标：玻璃底 + 内高光 */
+.wb-tile-icon,
+.tile-card .tile-icon {
+  box-shadow:
+    0 8px 22px -10px var(--tile-b, #2B5B84),
+    inset 0 1px 0 rgba(255, 255, 255, .45),
+    inset 0 -8px 16px -10px rgba(0, 0, 0, .40);
+}
+
+/* ---------- 5. 按钮：渐变 + 光扫 + 按压缩放 ---------- */
+.btn:not(.btn-quiet):not(.btn-bad):not(.btn-sm) {
+  position: relative;
+  overflow: hidden;
+  background-image: linear-gradient(135deg, #4F7FF3 0%, #3B6FE0 44%, #2F63C9 100%) !important;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, .10),
+    0 12px 26px -14px rgba(59, 111, 224, .70),
+    inset 0 1px 0 rgba(255, 255, 255, .22);
+}
+
+/* 光扫：hover 时一道高光从左划到右 */
+.btn:not(.btn-quiet):not(.btn-bad):not(.btn-sm)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 38%, rgba(255, 255, 255, .45) 50%, transparent 62%);
+  transform: translateX(-130%);
+  transition: transform .62s cubic-bezier(.22, .61, .36, 1);
+  pointer-events: none;
+}
+
+.btn:not(.btn-quiet):not(.btn-bad):not(.btn-sm):hover::after {
+  transform: translateX(130%);
+}
+
+.btn:not(.btn-quiet):not(.btn-bad):not(.btn-sm):active {
+  transform: scale(.975);
+}
+
+/* ---------- 6. 首页「更多」胶囊：玻璃 ---------- */
+.wb-pill {
+  background: rgba(255, 255, 255, .78) !important;
+  border: 1px solid rgba(255, 255, 255, .72) !important;
+  box-shadow: var(--p-shadow-sm);
+  backdrop-filter: blur(12px) saturate(160%);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+}
+
+.wb-pill:hover {
+  background: #fff !important;
+  border-color: rgba(99, 102, 241, .45) !important;
+  box-shadow: 0 10px 24px -14px rgba(79, 127, 243, .70);
+  transform: translateY(-2px) scale(1.02);
+}
+
+/* ---------- 7. 数字：等宽跳动感 ---------- */
+.wb-hero .num {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.01em;
+}
+
+/* 数字进场时从下往上推 */
+@keyframes pNumIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+.wb-hero .h1 { animation: pNumIn .42s cubic-bezier(.22, .61, .36, 1) both; }
+
+/* ---------- 8. 滚动条、选中文字 ---------- */
+::selection {
+  background: rgba(99, 102, 241, .22);
+  color: var(--p-ink);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(99, 102, 241, .35) transparent;
+}
+
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(99, 102, 241, .42), rgba(56, 189, 248, .34));
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, rgba(99, 102, 241, .62), rgba(56, 189, 248, .50));
+  background-clip: content-box;
+}
+
+/* ---------- 9. 页面切换时的整体上浮 ---------- */
+@keyframes pPageIn {
+  from { opacity: 0; transform: translateY(14px) scale(.996); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.page > .container,
+.page > .container-narrow,
+.page > .bleed-inner,
+.page > .page-sheet {
+  animation: pPageIn .42s cubic-bezier(.22, .61, .36, 1) both;
+}
+
+/* ---------- 10. 尊重系统「减少动态效果」 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .shell::before,
+  .shell::after,
+  .wb-hero-figure,
+  .wb-tile,
+  .settings-hub-card,
+  .btn::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .p-cursor-glow { display: none; }
+}
+
+/* ==========================================================================
+   第二部分：把同一套语言铺到全站每一个页面
+   —— 输入框、筛选片、题目卡片、选项、弹窗、表格、空状态、加载态
+   规则只有一条：能看清状态、能看出层级、动起来顺滑。
+   ========================================================================== */
+
+/* ---------- 输入框：圆角 + 聚焦时一圈柔和光晕 ---------- */
+.input, .select, .textarea {
+  border-radius: 12px !important;
+  border-color: rgba(15, 23, 42, .12) !important;
+  background: rgba(255, 255, 255, .90) !important;
+  transition: border-color .18s ease, box-shadow .22s ease, background-color .18s ease;
+}
+
+.input:hover, .select:hover, .textarea:hover {
+  border-color: rgba(99, 102, 241, .38) !important;
+}
+
+.input:focus, .select:focus, .textarea:focus {
+  border-color: rgba(99, 102, 241, .75) !important;
+  box-shadow: 0 0 0 4px rgba(99, 102, 241, .14);
+  background: #fff !important;
+}
+
+/* ---------- 筛选片 / 标签：胶囊 + 选中发光 ---------- */
+.chip {
+  border-radius: 999px !important;
+  background: rgba(255, 255, 255, .74);
+  border-color: rgba(15, 23, 42, .10) !important;
+  transition: transform .16s ease, border-color .18s ease, background-color .18s ease, box-shadow .18s ease;
+}
+
+.chip:hover {
+  transform: translateY(-1px);
+  border-color: rgba(99, 102, 241, .40) !important;
+  box-shadow: 0 6px 16px -12px rgba(99, 102, 241, .80);
+}
+
+.chip.on {
+  background: linear-gradient(135deg, rgba(99, 102, 241, .16), rgba(56, 189, 248, .12)) !important;
+  border-color: rgba(99, 102, 241, .55) !important;
+  color: #3730A3 !important;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, .10);
+}
+
+/* ---------- 题库左侧筛选树：整块当玻璃面板，条目 hover 有跟手感 ---------- */
+.bank-page .side {
+  padding: 18px 14px 16px !important;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, .62);
+  border: 1px solid rgba(255, 255, 255, .70);
+  box-shadow: var(--p-shadow-md);
+  backdrop-filter: blur(14px) saturate(160%);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+}
+
+.bank-page .side button:not(.btn) {
+  border-radius: 10px;
+  transition: background-color .16s ease, color .16s ease, transform .16s ease;
+}
+
+.bank-page .side button:not(.btn):hover {
+  background: rgba(99, 102, 241, .09);
+  color: var(--accent-deep);
+  transform: translateX(2px);
+}
+
+/* ---------- 题目卡片：玻璃 + 悬停抬升 + 左侧细条 ---------- */
+.qlist article {
+  position: relative;
+  border-radius: 16px !important;
+  border: 1px solid rgba(15, 23, 42, .07) !important;
+  background: rgba(255, 255, 255, .82) !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+  transition: transform .18s cubic-bezier(.22, .61, .36, 1), box-shadow .22s ease, border-color .22s ease;
+}
+
+.qlist article:hover {
+  transform: translateY(-2px);
+  border-color: rgba(99, 102, 241, .30) !important;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, .05), 0 20px 40px -22px rgba(79, 127, 243, .55);
+}
+
+/* 被勾进练习单的题目：左边亮一条，一眼能看出选中了 */
+.qlist article:has(input[type="checkbox"]:checked) {
+  border-color: rgba(99, 102, 241, .50) !important;
+  background: linear-gradient(90deg, rgba(99, 102, 241, .06), rgba(255, 255, 255, .88) 24%) !important;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, .10);
+}
+
+/* ---------- 做题页选项：整条可点，选中有填充 ---------- */
+.option {
+  border-radius: 14px !important;
+  border: 1px solid rgba(15, 23, 42, .10) !important;
+  background: rgba(255, 255, 255, .82);
+  transition: transform .16s ease, border-color .18s ease, background-color .18s ease, box-shadow .2s ease;
+}
+
+.option:hover {
+  transform: translateX(2px);
+  border-color: rgba(99, 102, 241, .40) !important;
+  box-shadow: 0 8px 20px -16px rgba(79, 127, 243, .80);
+}
+
+.option.on {
+  border-color: rgba(99, 102, 241, .80) !important;
+  background: linear-gradient(135deg, rgba(99, 102, 241, .14), rgba(56, 189, 248, .10)) !important;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, .12);
+}
+
+/* ---------- 弹窗：玻璃 + 从下浮起 + 遮罩模糊 ---------- */
+.modal-mask {
+  background: rgba(15, 23, 42, .32) !important;
+  backdrop-filter: blur(6px) saturate(120%);
+  -webkit-backdrop-filter: blur(6px) saturate(120%);
+  animation: pFade .2s ease both;
+}
+
+.modal {
+  border-radius: 22px !important;
+  border: 1px solid rgba(255, 255, 255, .70) !important;
+  background: rgba(255, 255, 255, .96) !important;
+  box-shadow: 0 10px 30px -12px rgba(15, 23, 42, .28), 0 40px 90px -40px rgba(15, 23, 42, .45);
+  animation: pModalIn .26s cubic-bezier(.22, .61, .36, 1) both;
+}
+
+@keyframes pFade {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+@keyframes pModalIn {
+  from { opacity: 0; transform: translateY(16px) scale(.97); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* ---------- 提示条 / 空状态 / 错误：柔和底色 + 左侧色条 ---------- */
+.callout, .notice {
+  border-radius: 14px !important;
+}
+
+.empty {
+  border-radius: 18px;
+  background: rgba(255, 255, 255, .62);
+  border: 1px dashed rgba(99, 102, 241, .30) !important;
+  padding: 34px 26px !important;
+}
+
+/* ---------- 表格：圆角容器 + 行 hover ---------- */
+table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+table thead th {
+  background: rgba(246, 248, 252, .94);
+  font-weight: 600;
+}
+
+table tbody tr {
+  transition: background-color .14s ease;
+}
+
+table tbody tr:hover {
+  background: rgba(99, 102, 241, .045);
+}
+
+/* ---------- 加载态：骨架屏呼吸 ---------- */
+@keyframes pSkeleton {
+  0%, 100% { opacity: .45; }
+  50%      { opacity: .85; }
+}
+
+.skeleton, .loading, .dim-loading {
+  animation: pSkeleton 1.4s ease-in-out infinite;
+}
+
+/* ---------- 进度条：填充有动画 ---------- */
+@keyframes pFill {
+  from { width: 0; }
+}
+
+.bar > *, .progress > *, .meter > * {
+  animation: pFill .6s cubic-bezier(.22, .61, .36, 1) both;
+  border-radius: 999px;
+  background-image: linear-gradient(90deg, #6366F1, #38BDF8) !important;
+}
+
+/* ---------- 统计数字：等宽 + 渐变色 ---------- */
+.stat-num, .num-lg {
+  font-variant-numeric: tabular-nums;
+  background-image: linear-gradient(135deg, #4F7FF3, #38BDF8);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* ---------- 列表项逐个淡入（配合已有的 riseIn） ---------- */
+.qlist > article {
+  animation: riseIn .34s cubic-bezier(.22, .61, .36, 1) both;
+}
+
+.qlist > article:nth-child(1) { animation-delay: .01s; }
+.qlist > article:nth-child(2) { animation-delay: .03s; }
+.qlist > article:nth-child(3) { animation-delay: .05s; }
+.qlist > article:nth-child(4) { animation-delay: .07s; }
+.qlist > article:nth-child(5) { animation-delay: .09s; }
+.qlist > article:nth-child(n + 6) { animation-delay: .11s; }
+
+/* ---------- 页脚：更轻的分隔 ---------- */
+.footer {
+  border-top: 1px solid rgba(15, 23, 42, .06);
+  background: rgba(255, 255, 255, .50);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qlist > article,
+  .modal, .modal-mask,
+  .skeleton, .loading, .dim-loading,
+  .bar > *, .progress > *, .meter > * {
+    animation: none !important;
+  }
+  .qlist article:hover,
+  .option:hover,
+  .chip:hover,
+  .bank-page .side button:not(.btn):hover {
+    transform: none;
+  }
+}
+
+/* ==========================================================================
+   第三部分：转场、点击反馈、流光；做题页保持朴素
+   ========================================================================== */
+
+/* ---------- 1. 首页 hero 里的「个人设置」入口：玻璃胶囊 + 箭头滑出 ---------- */
+/* 班级码和「个人设置」放同一行：垂直居中、间距 14px，不会贴在一起 */
+.wb-hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin-top: 20px;
+}
+
+.wb-hero-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 0;
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(99, 102, 241, .30);
+  background: rgba(255, 255, 255, .72);
+  backdrop-filter: blur(12px) saturate(160%);
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+  font-size: 14px;
+  color: #3730A3;
+  cursor: pointer;
+  box-shadow: 0 6px 18px -12px rgba(79, 127, 243, .80);
+  transition: transform .2s cubic-bezier(.22, .61, .36, 1), box-shadow .24s ease, border-color .2s ease;
+}
+
+.wb-update-report {
+  display: grid;
+  gap: 2px;
+  margin-top: 9px;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.wb-hero-compact-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.wb-hero-compact-actions .wb-hero-action {
+  align-self: auto;
+  height: 32px;
+  margin: 0;
+  padding: 0 12px;
+  gap: 6px;
+  background: rgba(255, 255, 255, .78);
+  font-size: var(--sm);
+  line-height: 1;
+  box-sizing: border-box;
+}
+
+.wb-hero-action-icon {
+  display: block;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  transition: transform .18s ease;
+}
+
+.wb-hero-refresh:active .wb-hero-action-icon {
+  transform: rotate(90deg);
+}
+
+.wb-hero-action:hover {
+  transform: translateY(-2px);
+  border-color: rgba(99, 102, 241, .60);
+  box-shadow: 0 12px 26px -14px rgba(79, 127, 243, .90);
+}
+
+.wb-hero-action:active { transform: translateY(0) scale(.98); }
+
+.wb-hero-action-go {
+  display: inline-block;
+  transition: transform .22s cubic-bezier(.22, .61, .36, 1);
+}
+
+.wb-hero-action:hover .wb-hero-action-go { transform: translateX(4px); }
+
+/* ---------- 2. 设置页顶部快捷入口：一行胶囊，hover 上浮 + 箭头右滑 ---------- */
+.settings-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin: 18px 0 6px;
+}
+
+.settings-quick-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, .09);
+  background: rgba(255, 255, 255, .80);
+  backdrop-filter: blur(10px) saturate(150%);
+  -webkit-backdrop-filter: blur(10px) saturate(150%);
+  font-size: 14px;
+  color: var(--ink-2);
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+  transition: transform .18s cubic-bezier(.22, .61, .36, 1), border-color .18s ease,
+              color .18s ease, box-shadow .22s ease;
+}
+
+.settings-quick-link:hover {
+  transform: translateY(-2px);
+  border-color: rgba(99, 102, 241, .45);
+  color: #3730A3;
+  box-shadow: 0 10px 24px -14px rgba(79, 127, 243, .80);
+}
+
+.settings-quick-go {
+  display: inline-block;
+  opacity: 0;
+  transform: translateX(-4px);
+  transition: opacity .2s ease, transform .22s cubic-bezier(.22, .61, .36, 1);
+  color: #6366F1;
+}
+
+.settings-quick-link:hover .settings-quick-go {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+/* ---------- 3. 设置卡片：hover 时一道流光扫过 ---------- */
+@keyframes pShimmer {
+  from { transform: translateX(-140%) skewX(-12deg); }
+  to   { transform: translateX(240%) skewX(-12deg); }
+}
+
+.settings-hub-card { position: relative; overflow: hidden; }
+
+.settings-hub-card::before {
+  content: "";
+  position: absolute;
+  top: -30%;
+  bottom: -30%;
+  left: 0;
+  width: 42%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .62), transparent);
+  transform: translateX(-140%) skewX(-12deg);
+  pointer-events: none;
+  opacity: 0;
+}
+
+.settings-hub-card:hover::before {
+  opacity: 1;
+  animation: pShimmer 1.1s cubic-bezier(.22, .61, .36, 1) 1;
+}
+
+/* ---------- 4. 点击时中心闪光（所有按钮通用，点击才有） ---------- */
+.btn, .settings-quick-link, .wb-hero-action, .wb-pill, .chip {
+  position: relative;
+  overflow: hidden;
+}
+
+.btn::before,
+.settings-quick-link::before,
+.wb-hero-action::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 50%, rgba(255, 255, 255, .55), transparent 62%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .32s ease;
+}
+
+.btn:active::before,
+.settings-quick-link:active::before,
+.wb-hero-action:active::before {
+  opacity: 1;
+  transition: opacity .04s ease;
+}
+
+/* ---------- 5. 页面转场：淡出上浮 + 轻微模糊消散 ---------- */
+@keyframes pRouteIn {
+  from { opacity: 0; transform: translateY(12px); filter: blur(3px); }
+  to   { opacity: 1; transform: translateY(0); filter: blur(0); }
+}
+
+.page > .container,
+.page > .container-narrow,
+.page > .bleed-inner,
+.page > .page-sheet {
+  animation: pRouteIn .44s cubic-bezier(.22, .61, .36, 1) both;
+}
+
+/* ==========================================================================
+   6. 做题页保持朴素
+   —— 光雾、玻璃、流光、3D 倾斜全部不进场；只留必要的可读性。
+   ========================================================================== */
+.practice-page .option,
+.practice-page .qlist article,
+.practice-page .card {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: #fff !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .04) !important;
+  transform: none !important;
+  transition: border-color .16s ease, background-color .16s ease !important;
+}
+
+.practice-page .option:hover,
+.practice-page .qlist article:hover {
+  transform: none !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .04) !important;
+}
+
+/* 做题页的按钮不做光扫、不做中心闪光——点一下就够了，不要花 */
+.practice-page .btn::after,
+.practice-page .btn::before {
+  display: none !important;
+}
+
+/* 做题页内容进入只淡入，不上浮不模糊，避免做题时视线被打断 */
+.practice-page {
+  animation: pFade .26s ease both !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-hub-card:hover::before { animation: none; opacity: 0; }
+  .settings-quick-link:hover,
+  .wb-hero-action:hover { transform: none; }
+}
+
+/* 班级码徽章：和「个人设置」按钮同一视觉重量 */
+.wb-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 0 !important;
+  padding: 9px 16px !important;
+  border-radius: 999px;
+  border: 1px solid rgba(43, 91, 132, .16);
+  background: rgba(255, 255, 255, .70);
+  color: var(--accent-deep);
+  font-size: 13px;
+  line-height: 1;
+}
+
+.wb-chip-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #22C55E;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, .16);
+}
+
+/* 班级码徽章和「个人设置」按钮：严格同高同字号，只在颜色上区分主次 */
+.wb-hero-meta > * {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 18px !important;
+  margin: 0 !important;
+  border-radius: 999px;
+  font-size: 14px;
+  line-height: 1;
+  box-sizing: border-box;
+}
+
+.wb-hero-meta .wb-chip {
+  background: rgba(255, 255, 255, .70);
+  border: 1px solid rgba(43, 91, 132, .16);
+  color: var(--accent-deep);
+}
+
+.wb-hero-meta .wb-hero-action {
+  border: 1px solid rgba(99, 102, 241, .30);
+  background: rgba(255, 255, 255, .78);
+  color: #3730A3;
+}
+
+/* ==========================================================================
+   第四部分：真·页面转场（View Transitions）+ 背景网格视差 + 更丰富的入场
+   ========================================================================== */
+
+/* ---------- 1. View Transitions：新旧页面交叉过渡 ---------- */
+@keyframes vtOut {
+  to {
+    opacity: 0;
+    transform: scale(.986) translateY(-6px);
+    filter: blur(3px);
+  }
+}
+
+@keyframes vtIn {
+  from {
+    opacity: 0;
+    transform: scale(1.012) translateY(10px);
+    filter: blur(3px);
+  }
+}
+
+/* 整体页面：旧页往上淡出、新页从下淡入，中间带一点模糊，像真的换了一屏 */
+::view-transition-old(root) {
+  animation: vtOut .30s cubic-bezier(.4, 0, .2, 1) both;
+}
+
+::view-transition-new(root) {
+  animation: vtIn .38s cubic-bezier(.22, .61, .36, 1) both;
+}
+
+/* 顶栏不参与转场，切换时保持不动，避免整条在跳 */
+::view-transition-old(.masthead),
+::view-transition-new(.masthead) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+/* 支持时把原来的 CSS 入场动画让位，避免两套动画打架 */
+@supports (view-transition-name: none) {
+  .page > .container,
+  .page > .container-narrow,
+  .page > .bleed-inner,
+  .page > .page-sheet {
+    animation: none;
+  }
+}
+
+/* ---------- 2. 背景网格层：细格 + 中心径向遮罩 + 光标视差 ---------- */
+.p-bg-grid {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(99, 102, 241, .055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(99, 102, 241, .055) 1px, transparent 1px);
+  background-size: 54px 54px;
+  background-position:
+    calc(var(--mxn, 0.5) * -18px)
+    calc(var(--myn, 0.5) * -18px);
+  -webkit-mask-image: radial-gradient(ellipse 92% 72% at 50% 26%, #000 26%, transparent 76%);
+  mask-image: radial-gradient(ellipse 92% 72% at 50% 26%, #000 26%, transparent 76%);
+  transition: background-position .28s cubic-bezier(.22, .61, .36, 1);
+}
+
+/* ---------- 3. hero：一层很慢的锥形流光，让大色块不再是死渐变 ---------- */
+@keyframes pConic {
+  0%   { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+.wb-hero::before {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  width: 720px;
+  height: 720px;
+  top: -70%;
+  right: -16%;
+  border-radius: 50%;
+  pointer-events: none;
+  background: conic-gradient(
+    from 0deg,
+    rgba(99, 102, 241, .00),
+    rgba(99, 102, 241, .16),
+    rgba(56, 189, 248, .12),
+    rgba(168, 85, 247, .12),
+    rgba(99, 102, 241, .00)
+  );
+  filter: blur(38px);
+  animation: pConic 44s linear infinite;
+  opacity: .85;
+}
+
+/* hero 里的文字和按钮要压在流光之上 */
+.wb-hero-copy,
+.wb-hero-figure { position: relative; z-index: 1; }
+
+/* 右侧装饰离边留一点，避免被圆角裁到 */
+.wb-hero { padding-right: 34px; }
+
+@media (max-width: 720px) {
+  .wb-hero { padding-right: 20px; }
+}
+
+/* ---------- 4. 卡片入场：从下往上带一点翻转，比单纯淡入更有分量 ---------- */
+@keyframes pTileIn {
+  from {
+    opacity: 0;
+    transform: perspective(900px) rotateX(8deg) translateY(18px) scale(.985);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(900px) rotateX(0) translateY(0) scale(1);
+  }
+}
+
+.wb-tile,
+.settings-hub-card {
+  animation: pTileIn .46s cubic-bezier(.22, .61, .36, 1) both;
+}
+
+.wb-tile:nth-child(1), .settings-hub-card:nth-child(1) { animation-delay: .04s; }
+.wb-tile:nth-child(2), .settings-hub-card:nth-child(2) { animation-delay: .10s; }
+.wb-tile:nth-child(3), .settings-hub-card:nth-child(3) { animation-delay: .16s; }
+.wb-tile:nth-child(4), .settings-hub-card:nth-child(4) { animation-delay: .22s; }
+
+/* ---------- 5. 设置页快捷入口：横向依次滑入 ---------- */
+@keyframes pSlideIn {
+  from { opacity: 0; transform: translateX(-10px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+
+.settings-quick-link { animation: pSlideIn .34s cubic-bezier(.22, .61, .36, 1) both; }
+.settings-quick-link:nth-child(1) { animation-delay: .05s; }
+.settings-quick-link:nth-child(2) { animation-delay: .09s; }
+.settings-quick-link:nth-child(3) { animation-delay: .13s; }
+.settings-quick-link:nth-child(4) { animation-delay: .17s; }
+.settings-quick-link:nth-child(5) { animation-delay: .21s; }
+
+.software-update-card {
+  display: grid;
+  gap: 10px;
+  margin: 18px 0 20px;
+  padding: 18px 20px;
+  border: 1px solid rgba(57, 91, 186, .14);
+  border-radius: 18px;
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, .94), rgba(244, 247, 255, .9));
+  box-shadow: 0 12px 34px rgba(44, 61, 118, .07);
+}
+
+.software-update-head,
+.software-update-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.software-update-head > div {
+  display: grid;
+  gap: 4px;
+}
+
+.software-update-status {
+  color: var(--ink-2);
+  font-size: var(--sm);
+}
+
+.software-update-dot {
+  width: 10px;
+  height: 10px;
+  flex: 0 0 10px;
+  border-radius: 999px;
+  background: #93a0b7;
+  box-shadow: 0 0 0 5px rgba(147, 160, 183, .12);
+}
+
+.software-update-dot.is-available {
+  background: #d98a12;
+  box-shadow: 0 0 0 5px rgba(217, 138, 18, .14);
+}
+
+.software-update-dot.is-up_to_date,
+.software-update-dot.is-updated {
+  background: #23855b;
+  box-shadow: 0 0 0 5px rgba(35, 133, 91, .13);
+}
+
+.software-update-dot.is-checking,
+.software-update-dot.is-downloading,
+.software-update-dot.is-verifying,
+.software-update-dot.is-backing_up,
+.software-update-dot.is-replacing {
+  background: #3467d8;
+  box-shadow: 0 0 0 5px rgba(52, 103, 216, .13);
+  animation: softwareUpdatePulse 1.2s ease-in-out infinite;
+}
+
+.software-update-dot.is-failed,
+.software-update-dot.is-failed_rolled_back,
+.software-update-dot.is-rollback_failed {
+  background: #c94747;
+  box-shadow: 0 0 0 5px rgba(201, 71, 71, .12);
+}
+
+.software-update-progress {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(52, 103, 216, .1);
+}
+
+.software-update-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #3467d8, #67a2ff);
+  transition: width .25s ease;
+}
+
+.software-update-actions {
+  justify-content: flex-start;
+}
+
+.software-update-error {
+  color: var(--ink-2);
+  font-size: var(--xs);
+}
+
+.software-update-error summary {
+  cursor: pointer;
+}
+
+@keyframes softwareUpdatePulse {
+  50% { opacity: .45; transform: scale(.82); }
+}
+
+/* ---------- 6. 鼠标悬停在主入口上时，图标后面透出一圈柔光 ---------- */
+.wb-tile::before {
+  transition: transform .32s cubic-bezier(.22, .61, .36, 1), opacity .28s ease;
+}
+
+.wb-tile-icon {
+  position: relative;
+}
+
+.wb-tile:hover .wb-tile-icon::after {
+  opacity: .55;
+}
+
+.wb-tile-icon::after {
+  content: "";
+  position: absolute;
+  inset: -10px;
+  border-radius: 22px;
+  background: radial-gradient(circle, var(--tile-b, #2B5B84), transparent 68%);
+  filter: blur(12px);
+  opacity: 0;
+  transition: opacity .3s ease;
+  z-index: -1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .p-bg-grid { display: none; }
+  .wb-hero::before,
+  .wb-tile, .settings-hub-card, .settings-quick-link { animation: none !important; }
+  ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .01s; }
+}
+
+/* ==========================================================================
+   第五部分：首页「更多」卡片 + 点击涟漪
+   ========================================================================== */
+
+
+
+
+
+
+
+
+
+/* ---------- 点击涟漪：从按下的那个点荡开 ---------- */
+@keyframes pRipple {
+  0%   { transform: scale(0); opacity: .55; }
+  60%  { opacity: .28; }
+  100% { transform: scale(2.4); opacity: 0; }
+}
+
+.p-ripple {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(255, 255, 255, .85) 0%, rgba(255, 255, 255, .35) 45%, rgba(255, 255, 255, 0) 72%);
+  animation: pRipple .62s cubic-bezier(.22, .61, .36, 1) forwards;
+  z-index: 1;
+}
+
+/* 深色按钮上的涟漪要更亮一点才看得见 */
+.btn:not(.btn-quiet):not(.btn-bad) .p-ripple {
+  background: radial-gradient(circle, rgba(255, 255, 255, .95) 0%, rgba(255, 255, 255, .40) 45%, rgba(255, 255, 255, 0) 72%);
+}
+
+/* 涟漪要能贴着圆角裁开，父元素得是定位上下文 + 裁切 */
+.btn, .wb-tile, .wb-pill, .settings-hub-card, .chip, .nav-more-btn, .wb-hero-action {
+  position: relative;
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .p-ripple { display: none; }
+}
+
+/* ==========================================================================
+   第六部分：背景再上一层 + 卡片表面光斑
+   ========================================================================== */
+
+/* 底色：蓝 → 紫 → 暖，三层大光斑，比原来更有颜色 */
+.shell {
+  background-color: #F5F7FD;
+  background-image:
+    radial-gradient(1250px 720px at 8% -12%, rgba(99, 102, 241, .30), transparent 60%),
+    radial-gradient(1050px 660px at 92% 2%, rgba(56, 189, 248, .24), transparent 62%),
+    radial-gradient(950px 680px at 72% 104%, rgba(244, 114, 182, .18), transparent 64%),
+    radial-gradient(880px 600px at 18% 88%, rgba(52, 211, 153, .13), transparent 66%),
+    linear-gradient(165deg, #F3F6FF 0%, #FAF7FF 42%, #FFF9F5 100%);
+  background-repeat: no-repeat;
+}
+
+/* 色彩呼吸：色相极缓地来回挪，让背景不像一张死图。
+   注意只能挂在装饰层上——挂在 .shell 上会让里面的 fixed 层改按 .shell 定位，整页会塌。 */
+
+/* 第三层：一个缓慢自转的大锥形光带，压在光雾下面 */
+@keyframes pSpinSlow {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+
+.p-aurora-spin {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 120vmax;
+  height: 120vmax;
+  margin: -60vmax 0 0 -60vmax;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    rgba(99, 102, 241, .00),
+    rgba(99, 102, 241, .10) 14%,
+    rgba(56, 189, 248, .08) 30%,
+    rgba(244, 114, 182, .07) 46%,
+    rgba(99, 102, 241, .00) 62%,
+    rgba(52, 211, 153, .07) 78%,
+    rgba(99, 102, 241, .00) 100%
+  );
+  filter: blur(70px);
+  animation: pSpinSlow 96s linear infinite, pHueBreathe 52s ease-in-out infinite;
+  opacity: .9;
+}
+
+@keyframes pHueBreathe {
+  0%, 100% { filter: blur(70px) hue-rotate(0deg) saturate(1); }
+  50%      { filter: blur(70px) hue-rotate(26deg) saturate(1.15); }
+}
+
+/* 漂浮的细小光点，像空气里的浮尘，给背景一点粒度 */
+@keyframes pMote {
+  0%   { transform: translate3d(0, 0, 0); opacity: 0; }
+  12%  { opacity: .55; }
+  88%  { opacity: .45; }
+  100% { transform: translate3d(24px, -60px, 0); opacity: 0; }
+}
+
+.p-motes {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    radial-gradient(2px 2px at 12% 24%, rgba(99, 102, 241, .55), transparent 60%),
+    radial-gradient(2px 2px at 28% 68%, rgba(56, 189, 248, .50), transparent 60%),
+    radial-gradient(2px 2px at 46% 38%, rgba(244, 114, 182, .45), transparent 60%),
+    radial-gradient(2px 2px at 63% 76%, rgba(99, 102, 241, .45), transparent 60%),
+    radial-gradient(2px 2px at 78% 30%, rgba(52, 211, 153, .45), transparent 60%),
+    radial-gradient(2px 2px at 88% 60%, rgba(56, 189, 248, .45), transparent 60%);
+  background-size: 100% 100%;
+  animation: pMote 18s ease-in-out infinite alternate;
+}
+
+/* ---------- 卡片表面：光斑跟着光标走 ---------- */
+.wb-tile,
+.settings-hub-card {
+  background-color: var(--p-glass) !important;
+  background-image: radial-gradient(
+    300px circle at var(--lx, 50%) var(--ly, 0%),
+    rgba(99, 102, 241, .16),
+    rgba(56, 189, 248, .06) 38%,
+    transparent 66%
+  ) !important;
+  background-repeat: no-repeat;
+}
+
+/* 图标在卡片被照亮时也亮一点 */
+.wb-tile:hover .wb-tile-icon,
+.settings-hub-card:hover .tile-icon {
+  filter: brightness(1.06) saturate(1.08);
+}
+
+/* ---------- 底栏那排胶囊：入场依次浮现 ---------- */
+.wb-mine .wb-pill {
+  animation: riseIn .38s cubic-bezier(.22, .61, .36, 1) both;
+}
+
+.wb-mine .wb-pill:nth-child(1) { animation-delay: .26s; }
+.wb-mine .wb-pill:nth-child(2) { animation-delay: .30s; }
+.wb-mine .wb-pill:nth-child(3) { animation-delay: .34s; }
+.wb-mine .wb-pill:nth-child(4) { animation-delay: .38s; }
+
+@media (prefers-reduced-motion: reduce) {
+  .shell { animation: none; }
+  .p-aurora-spin, .p-motes { display: none; }
+  .wb-mine .wb-pill { animation: none; }
+}
+
+/* ==========================================================================
+   第七部分：分散到各处的动画——滚动显现、图标各有动作、提示滑入、出错抖动、
+   输入聚焦、模拟加载点
+   ========================================================================== */
+
+/* ---------- 1. 滚动显现 ---------- */
+.p-reveal {
+  opacity: 0;
+  transform: translateY(18px);
+  transition: opacity .52s cubic-bezier(.22, .61, .36, 1), transform .52s cubic-bezier(.22, .61, .36, 1);
+  will-change: opacity, transform;
+}
+
+.p-reveal.p-in {
+  opacity: 1;
+  transform: none;
+}
+
+/* ---------- 2. 每个图标有自己的小动作，不是全都一个样 ---------- */
+@keyframes pIcoSpin  { to { transform: rotate(360deg); } }
+@keyframes pIcoBob   { 50% { transform: translateY(-4px); } }
+@keyframes pIcoWiggle{ 25% { transform: rotate(-8deg); } 75% { transform: rotate(8deg); } }
+@keyframes pIcoPulse { 50% { transform: scale(1.14); } }
+@keyframes pIcoTilt  { 50% { transform: rotate(10deg) scale(1.05); } }
+@keyframes pIcoSquish{ 40% { transform: scale(1.16, .88); } 70% { transform: scale(.94, 1.06); } }
+
+/* 首页 4 类入口各给一种 */
+.wb-tile:nth-child(1):hover .wb-tile-icon { animation: pIcoBob .7s ease-in-out infinite; }
+.wb-tile:nth-child(2):hover .wb-tile-icon { animation: pIcoTilt .8s ease-in-out infinite; }
+.wb-tile:nth-child(3):hover .wb-tile-icon { animation: pIcoPulse .9s ease-in-out infinite; }
+.wb-tile:nth-child(4):hover .wb-tile-icon { animation: pIcoWiggle .7s ease-in-out infinite; }
+.wb-tile:nth-child(5):hover .wb-tile-icon { animation: pIcoSquish .8s ease-in-out infinite; }
+
+/* 设置卡片：图标慢慢转一圈 */
+.settings-hub-card:hover .tile-icon,
+.settings-hub-card:hover > span[aria-hidden="true"]:first-child {
+  animation: pIcoSpin 1.1s cubic-bezier(.34, 1.2, .64, 1) 1;
+}
+
+/* ---------- 3. 提示条：从底部滑上来，带一点弹性 ---------- */
+@keyframes pToastIn {
+  0%   { opacity: 0; transform: translateY(18px) scale(.96); }
+  70%  { opacity: 1; transform: translateY(-2px) scale(1.01); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.toast {
+  animation: pToastIn .36s cubic-bezier(.22, .61, .36, 1) both;
+  border-radius: 14px;
+  box-shadow: 0 8px 20px -10px rgba(15, 23, 42, .35), 0 24px 50px -26px rgba(15, 23, 42, .45);
+}
+
+/* ---------- 4. 出错时抖一下，这个最直观 ---------- */
+@keyframes pShake {
+  0%, 100% { transform: translateX(0); }
+  18% { transform: translateX(-6px); }
+  36% { transform: translateX(5px); }
+  54% { transform: translateX(-4px); }
+  72% { transform: translateX(3px); }
+  88% { transform: translateX(-2px); }
+}
+
+.callout.bad,
+.callout.warn,
+.field-error,
+.form-error,
+.err {
+  animation: pShake .42s cubic-bezier(.36, .07, .19, .97) both;
+  border-radius: 14px;
+}
+
+/* ---------- 5. 输入框聚焦：边框亮起来的同时极轻地抬一下 ---------- */
+.input:focus,
+.select:focus,
+.textarea:focus {
+  transform: translateY(-1px);
+}
+
+/* ---------- 6. 加载中的三点跳动（给 .loading 加，不影响文字语义） ---------- */
+@keyframes pDots {
+  0%, 80%, 100% { opacity: .28; }
+  40%           { opacity: 1; }
+}
+
+.loading::after,
+.dim-loading::after {
+  content: "· · ·";
+  display: inline-block;
+  margin-left: 6px;
+  letter-spacing: 2px;
+  animation: pDots 1.25s ease-in-out infinite;
+}
+
+/* ---------- 7. 题目卡片 hover：左侧滑出一道细色条 ---------- */
+.qlist > article::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 12%;
+  bottom: 12%;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background-image: linear-gradient(180deg, #6366F1, #38BDF8);
+  transform: scaleY(0);
+  transform-origin: center top;
+  transition: transform .26s cubic-bezier(.22, .61, .36, 1);
+}
+
+.qlist > article:hover::before {
+  transform: scaleY(1);
+}
+
+/* ---------- 8. 分页按钮：hover 轻微右移，像在翻页 ---------- */
+.pager button:hover:not(:disabled) {
+  transform: translateX(2px);
+}
+
+.pager button:first-child:hover:not(:disabled) {
+  transform: translateX(-2px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .p-reveal { opacity: 1; transform: none; transition: none; }
+  .toast, .callout.bad, .callout.warn, .field-error, .form-error, .err { animation: none; }
+  .qb-tile-icon, .wb-tile-icon, .tile-icon { animation: none !important; }
+  .loading::after, .dim-loading::after { animation: none; }
+  .input:focus, .select:focus, .textarea:focus { transform: none; }
+}
