@@ -12,6 +12,7 @@ on:
       - "tools/build_macos.py"
       - "remote_update.py"
       - "launcher_gui.py"
+      - "tests/test_remote_update.py"
       - "app/**"
       - "web/**"
       - "data/**"

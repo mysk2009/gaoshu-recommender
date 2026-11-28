@@ -103,6 +103,7 @@ class RemoteUpdateTests(unittest.TestCase):
         self.install = self.base / "install"
         self.remote = self.base / "remote"
         self.state = self.base / "state"
+        self.web_dist = self.install / "_internal/web/dist"
         QuietHandler.requests = []
         handler = lambda *args, **kwargs: QuietHandler(  # noqa: E731
             *args, directory=str(self.remote), **kwargs
@@ -123,6 +124,8 @@ class RemoteUpdateTests(unittest.TestCase):
                 "GS_UPDATE_MANIFEST_URL": self.manifest_url,
                 "GS_UPDATE_STATE_DIR": str(self.state),
                 "GS_RUNTIME_ROOT": str(self.install / "runtime"),
+                "GS_WEB_DIST_ROOT": str(self.web_dist),
+                "GS_USER_DATA_ROOT": str(self.base / "user-data"),
                 "GS_UPDATE_SUPPRESS_RESTART": "1",
             },
             clear=False,
