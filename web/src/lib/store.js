@@ -9,6 +9,7 @@ const SYNC_DEVICE_KEY = "gs_sync_device_uuid";
 const SYNC_LAST_KEY = "gs_sync_last_result";
 const CLOUD_BOARD_KEY = "gs_cloud_board";
 const CLOUD_SYNC_LAST_KEY = "gs_cloud_sync_last";
+const TEACHER_CLOUD_BASE_KEY = "gs_teacher_cloud_base";
 
 // 隐私模式 / 配额满时，localStorage 会抛异常：用内存兜住"本次会话可用"
 const mem = new Map();
@@ -34,12 +35,25 @@ function write(key, value) {
   }
 }
 
-export const getUser = () => read(USER_KEY, null);
+export const getUser = () => {
+  const user = read(USER_KEY, null);
+  if (user?.auth_source === "teacher_cloud") {
+    const expiresAt = Date.parse(user.auth_expires_at || "");
+    if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+      write(USER_KEY, null);
+      return null;
+    }
+  }
+  return user;
+};
 export const setUser = (u) => write(USER_KEY, u);
 export const clearUser = () => {
   write(USER_KEY, null);
   notifyClientState();
 };
+
+export const getTeacherCloudBaseSetting = () => read(TEACHER_CLOUD_BASE_KEY, "");
+export const setTeacherCloudBaseSetting = (base) => write(TEACHER_CLOUD_BASE_KEY, String(base || "").trim());
 
 export const getLlm = () => read(LLM_KEY, { key: "", base: "", model: "" });
 export const setLlm = (v) => write(LLM_KEY, v);

@@ -37,6 +37,9 @@ _worker_lock = threading.Lock()
 _worker = None
 _restart_requested = threading.Event()
 _UNSET = object()
+_IN_PROGRESS_STATES = frozenset(
+    {"checking", "downloading", "verifying", "backing_up", "replacing"}
+)
 
 
 class UpdateError(RuntimeError):
@@ -330,9 +333,16 @@ def get_status():
         status = _read_json(_status_path(), None)
         if not isinstance(status, dict):
             status = _default_status()
+        running = _worker_is_alive()
+        if status.get("state") in _IN_PROGRESS_STATES and not running:
+            status = _set_status(
+                state="interrupted",
+                message="上次更新中断，可以重新检查",
+                progress=0,
+            )
         status["currentVersion"] = current_version()
         status["configured"] = bool(load_config()["manifest_url"])
-        status["running"] = _worker_is_alive()
+        status["running"] = running
         status["restartPending"] = _restart_requested.is_set()
         return dict(status)
 

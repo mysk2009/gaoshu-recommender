@@ -152,8 +152,13 @@ export const patch = (path, body, headers) => request(path, { method: "PATCH", b
 export const del = (path, headers) => request(path, { method: "DELETE", headers });
 
 // Local single-user state backup.
-export const getClientState = () => get("/api/client_state");
-export const saveClientState = (state) => post("/api/client_state", state);
+const withoutCloudTeacherSession = (state) => (
+  state?.user?.auth_source === "teacher_cloud" ? { ...state, user: null } : state
+);
+export const getClientState = () => get("/api/client_state")
+  .then(withoutCloudTeacherSession);
+export const saveClientState = (state) =>
+  post("/api/client_state", withoutCloudTeacherSession(state));
 
 // ------------------------------------------------------------------ 题库
 export const topics = () => get("/api/topics");

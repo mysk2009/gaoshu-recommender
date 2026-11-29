@@ -49,27 +49,26 @@ const SOFTWARE_BUSY_STATES = new Set([
   "verifying",
   "backing_up",
   "replacing",
-  "updated",
 ]);
 
+const SOFTWARE_UPDATE_POLL_MS = 5000;
+
 function softwareUpdateSummary(status) {
-  if (!status) return "软件：正在检查版本…";
+  if (!status) return "";
   const state = status.state || "idle";
   const version = status.availableVersion || "";
-  if (state === "checking") return "软件：正在检查版本…";
+  if (state === "checking") return "";
   if (state === "available") return `软件：发现新版本 ${version}，正在更新…`;
   if (state === "downloading") return `软件：正在下载更新 ${Number(status.progress || 0)}%`;
   if (state === "verifying") return "软件：正在校验下载文件…";
   if (state === "backing_up") return "软件：正在备份当前版本…";
   if (state === "replacing") return "软件：正在替换应用文件…";
-  if (state === "updated") return "软件：更新完成，请刷新";
-  if (state === "up_to_date") return "软件：已是最新";
-  if (state === "offline") return "软件：当前离线，跳过检查";
-  if (state === "not_configured") return "软件：当前版本未配置更新地址";
+  if (state === "updated") return "软件：更新完成，请刷新页面";
   if (state === "failed_rolled_back") return "软件：更新失败，已自动回滚";
   if (state === "rollback_failed") return "软件：更新失败，需要查看日志";
   if (state === "failed") return "软件：检查或更新失败";
-  return status.message ? `软件：${status.message}` : "软件：检查已完成";
+  if (state === "interrupted") return "软件：上次更新中断，可以重新检查";
+  return "";
 }
 
 export default function Workbench() {
@@ -173,7 +172,7 @@ export default function Workbench() {
           message: "软件更新状态读取失败",
         }));
       }
-    }, 700);
+    }, SOFTWARE_UPDATE_POLL_MS);
     return () => {
       alive = false;
       window.clearTimeout(timer);
@@ -243,14 +242,16 @@ export default function Workbench() {
       setSoftwareStatus({ state: "checking" });
       const next = await api.applyAppUpdate();
       setSoftwareStatus(next);
-      toast(`${qbankText}；${softwareUpdateSummary(next)}`);
+      const softwareText = softwareUpdateSummary(next);
+      toast(softwareText ? `${qbankText}；${softwareText}` : qbankText);
     } catch (e) {
       const failed = {
         state: "failed",
         message: e?.message || "检查更新失败",
       };
       setSoftwareStatus(failed);
-      toast(`${qbankText}；${softwareUpdateSummary(failed)}`);
+      const softwareText = softwareUpdateSummary(failed);
+      toast(softwareText ? `${qbankText}；${softwareText}` : qbankText);
     } finally {
       setUpdateChecking(false);
     }

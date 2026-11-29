@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import * as api from "../lib/api";
 import { useApp } from "../App";
 import { prevPath } from "../lib/store";
+import { loginWithTeacherCloudFallback } from "../lib/teacherCloud";
 
 export default function Login() {
   const { doLogin, toast, authExpired } = useApp();
@@ -20,9 +21,18 @@ export default function Login() {
     setErr(""); setBusy(true);
     try {
       const r = mode === "login"
-        ? await api.login(nickname.trim(), password)
+        ? await loginWithTeacherCloudFallback(nickname.trim(), password, api.login)
         : await api.register(nickname.trim(), password, classCode.trim());
-      doLogin({ user_id: r.user_id, nickname: r.nickname, role: r.role, token: r.token });
+      const cloudSession = r.auth_source === "teacher_cloud"
+        ? {
+          auth_source: r.auth_source,
+          auth_expires_at: r.auth_expires_at,
+          cloud_base: r.cloud_base,
+        }
+        : {};
+      doLogin({
+        user_id: r.user_id, nickname: r.nickname, role: r.role, token: r.token, ...cloudSession,
+      });
       toast(mode === "login" ? "登录好了" : "注册好了，直接能用");
       // 登录/注册完成后一律进首页。题库只是其中一项功能，不该当落地页；
       // 靠「上一个访问过的页面」猜落点会把从题库点登录的人又送回题库。

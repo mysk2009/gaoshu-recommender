@@ -7,7 +7,6 @@ const BUSY_STATES = new Set([
   "verifying",
   "backing_up",
   "replacing",
-  "updated",
 ]);
 
 function statusText(status) {
@@ -19,12 +18,13 @@ function statusText(status) {
   if (state === "verifying") return "正在校验下载文件…";
   if (state === "backing_up") return "正在备份当前版本…";
   if (state === "replacing") return "正在替换应用文件…";
-  if (state === "updated") return "更新完成，请刷新页面";
+  if (state === "updated") return "已是最新版本";
   if (state === "up_to_date") return "已是最新版本";
   if (state === "offline") return "当前离线，已跳过更新检查";
   if (state === "failed_rolled_back") return "更新失败，已自动回滚";
   if (state === "rollback_failed") return "更新失败，需要查看日志";
   if (state === "failed") return "更新失败，原版本未改动";
+  if (state === "interrupted") return "上次更新中断，可以重新检查";
   if (state === "not_configured") return "未配置软件更新地址";
   return status?.message || "尚未检查更新";
 }
@@ -98,14 +98,14 @@ export default function SoftwareUpdateCard({ onToast }) {
         <div>
           <strong>软件更新</strong>
           <div className="xs dim">
-            当前版本 {status?.currentVersion || "读取中…"}
+            当前版本 {status?.currentVersion || (loadError ? "读取失败" : "读取中…")}
             {status?.availableVersion ? ` · 新版本 ${status.availableVersion}` : ""}
           </div>
         </div>
         <span className={`software-update-dot is-${state}`} aria-hidden="true" />
       </div>
       <div className="software-update-status">{statusText(status)}</div>
-      {["downloading", "verifying", "backing_up", "replacing", "updated"].includes(state) && (
+      {["downloading", "verifying", "backing_up", "replacing"].includes(state) && (
         <div className="software-update-progress" role="progressbar" aria-valuenow={percent}>
           <span style={{ width: `${percent}%` }} />
         </div>
@@ -129,7 +129,7 @@ export default function SoftwareUpdateCard({ onToast }) {
           </>
         ) : (
           <button type="button" className="btn btn-sm" onClick={() => start(false)} disabled={disabled}>
-            {state === "checking" ? "正在检查…" : "检查软件更新"}
+            {state === "checking" ? "正在检查…" : state === "interrupted" ? "重新检查" : "检查软件更新"}
           </button>
         )}
       </div>
