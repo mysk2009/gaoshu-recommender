@@ -12,7 +12,6 @@ on:
       - "tools/build_macos.py"
       - "remote_update.py"
       - "launcher_gui.py"
-      - "tests/test_remote_update.py"
       - "app/**"
       - "web/**"
       - "data/**"
@@ -95,6 +94,20 @@ jobs:
           path: dist/GaoshuTiku-*.dmg
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish DMG to Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.0-mac
+          name: macOS 2.0
+          body: |
+            大学数学学科题目推荐系统 macOS 版
+            - arm64（Apple Silicon / M 系列）
+            - x86_64（Intel）
+          files: dist/GaoshuTiku-*.dmg
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload build evidence
         uses: actions/upload-artifact@v4
