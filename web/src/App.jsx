@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import Bank from "./pages/Bank";
 import Workbench from "./pages/Workbench";
 import Practice from "./pages/Practice";
@@ -17,22 +17,34 @@ import AdminReview from "./pages/AdminReview";
 import AdminToken from "./pages/AdminToken";
 import AdminTeacherNew from "./pages/AdminTeacherNew";
 import AdminQuestionNew from "./pages/AdminQuestionNew";
+import Leaderboard from "./pages/Leaderboard";
 import Modal from "./components/Modal";
 import AdminGate from "./components/AdminGate";
 import SeedBanner from "./components/SeedBanner";
 import OverlapAudit from "./components/OverlapAudit";
+import CustomBackgroundLayer from "./components/CustomBackgroundLayer";
 import * as api from "./lib/api";
+import { startSession, heartbeat, endSession, isSessionEnded } from "./lib/telemetry";
 import {
   getUser, setUser, clearUser, setAdminToken, getAdminToken, subscribeAdmin, trackPath,
-  getSyncSettings, setSyncSettings, getCloudBoardCreds, setCloudBoardCreds,
+  getSyncSettings, setSyncSettings, getSyncBackupSettings, getCloudBoardCreds, setCloudBoardCreds,
 } from "./lib/store";
 import { useQbankAutoRefresh } from "./lib/useQbankAutoRefresh";
 import { bindGlobal, isOn, setOn as setSoundOn } from "./lib/sound";
+import { feedbackMailto } from "./lib/feedback";
+import {
+  consumeBackgroundMigrationNotice,
+  getConfig,
+  listBackgrounds,
+  revokeBackgroundUrls,
+  subscribeCustomBackgrounds,
+} from "./lib/customBackgrounds";
 import "./styles/seed.css";
 
 const DISCLAIMER_KEY = "gs_disclaimer_ok";
 const DISCLAIMER_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const LOCAL_ENTRY = "http://127.0.0.1:8000";
+const TEAM_NAMES = ["牟一诚", "梁杏安", "王奎发", "段泽彬", "马轩容"];
 let disclaimerAcknowledgedThisSession = false;
 let disclaimerStorageUnavailable = false;
 
@@ -56,6 +68,8 @@ const NAV_LINKS = [
   { to: "/me", icon: "📈", label: "我的档案" },
   { to: "/books/wrong", icon: "🔁", label: "错题本" },
   { to: "/books/favorite", icon: "⭐", label: "收藏本" },
+  { to: "/leaderboard", icon: "🏆", label: "排行榜" },
+  { icon: "✉️", label: "反馈建议", feedback: true },
   { to: "/settings", icon: "⚙️", label: "设置" },
   { to: "/guide", icon: "❓", label: "使用说明" },
 ];
@@ -67,6 +81,11 @@ function Header({ user, authReady, soundOn, onToggleSound }) {
   const loc = useLocation();
   const [navOpen, setNavOpen] = useState(false);
   const navMoreRef = useRef(null);
+  const isTeacher = Boolean(user && (user.role === "teacher" || user.role === "admin"));
+  const feedbackHref = feedbackMailto(isTeacher ? "teacher" : "student", {
+    title: "使用建议",
+    page: loc.pathname,
+  });
 
   useEffect(() => { setNavOpen(false); }, [loc.pathname]);
 
@@ -103,17 +122,30 @@ function Header({ user, authReady, soundOn, onToggleSound }) {
             {navOpen && (
               <div className="nav-dropdown" role="menu">
                 {NAV_LINKS.map((link) => (
-                  <NavLink
-                    key={link.to}
-                    to={link.to}
-                    end={link.end}
-                    role="menuitem"
-                    className={({ isActive }) => (isActive ? "active" : "")}
-                    onClick={() => setNavOpen(false)}
-                  >
-                    <span aria-hidden="true">{link.icon}</span>
-                    {link.label}
-                  </NavLink>
+                  <React.Fragment key={link.feedback ? "feedback" : link.to}>
+                    {link.feedback ? (
+                      <Link
+                        to={feedbackHref}
+                        reloadDocument
+                        role="menuitem"
+                        onClick={() => setNavOpen(false)}
+                      >
+                        <span aria-hidden="true">{link.icon}</span>
+                        {link.label}
+                      </Link>
+                    ) : (
+                      <NavLink
+                        to={link.to}
+                        end={link.end}
+                        role="menuitem"
+                        className={({ isActive }) => (isActive ? "active" : "")}
+                        onClick={() => setNavOpen(false)}
+                      >
+                        <span aria-hidden="true">{link.icon}</span>
+                        {link.label}
+                      </NavLink>
+                    )}
+                  </React.Fragment>
                 ))}
               </div>
             )}
@@ -130,6 +162,50 @@ function Header({ user, authReady, soundOn, onToggleSound }) {
               <span className="auth-label-compact">登录</span>
             </NavLink>
           )}
+          <NavLink
+            to="/leaderboard"
+            className={({ isActive }) => "leaderboard-toggle" + (isActive ? " active" : "")}
+            data-tooltip="排行榜"
+            aria-label="排行榜"
+            title="排行榜"
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M8 4h8v4.5a4 4 0 0 1-8 0V4Z" />
+              <path d="M8 6H5.5A2.5 2.5 0 0 0 6 10.8L8.4 12" />
+              <path d="M16 6h2.5A2.5 2.5 0 0 1 18 10.8L15.6 12" />
+              <path d="M12 12.5V17" />
+              <path d="M8.5 20h7" />
+              <path d="M9.5 17h5v3h-5z" />
+            </svg>
+          </NavLink>
+          <Link
+            to={feedbackHref}
+            reloadDocument
+            className="leaderboard-toggle header-feedback-toggle"
+            data-tooltip="反馈建议"
+            aria-label="反馈建议"
+            title="反馈建议"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
+              stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3" y="5" width="18" height="14" rx="2" />
+              <path d="M3.5 6.5 12 13l8.5-6.5" />
+            </svg>
+          </Link>
+          <NavLink
+            to="/settings"
+            className={({ isActive }) => "leaderboard-toggle settings-toggle" + (isActive ? " active" : "")}
+            data-tooltip="设置"
+            aria-label="设置"
+            title="设置"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 .6 1.7 1.7 0 0 0-.4 1.1V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 8.6 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-.6-1 1.7 1.7 0 0 0-1.1-.4H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 8.6a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-.6 1.7 1.7 0 0 0 .4-1.1V3a2 2 0 1 1 4 0v.1A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.12.38.33.72.6 1 .3.27.68.42 1.1.4h.1a2 2 0 1 1 0 4H21a1.7 1.7 0 0 0-1.6.6Z" />
+            </svg>
+          </NavLink>
           <button
             type="button"
             className="sound-toggle"
@@ -158,7 +234,37 @@ export default function App() {
   const [seedRetryBusy, setSeedRetryBusy] = useState(false);
   const [seedPollKey, setSeedPollKey] = useState(0);
   const [soundOn, setSoundOnState] = useState(isOn());
+  const customBackgroundImages = useRef([]);
+  const customBackgroundLoad = useRef(0);
+  const [customBackgrounds, setCustomBackgrounds] = useState({
+    enabled: false,
+    intervalMinutes: 10,
+    order: [],
+    activeId: "",
+    images: [],
+  });
   const seedDoneToastShown = useRef(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => startSession(), 6000);
+    const hb = setInterval(() => heartbeat(), 5 * 60 * 1000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        endSession();
+      } else if (isSessionEnded()) {
+        startSession();
+      }
+    };
+    const onUnload = () => endSession();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", onUnload);
+    return () => {
+      clearTimeout(timer);
+      clearInterval(hb);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", onUnload);
+    };
+  }, []);
 
   const unlockAdmin = async (t) => {
     const tok = (t || "").trim();
@@ -188,7 +294,7 @@ export default function App() {
 
   const clientStateSnapshot = useCallback((nextUser) => ({
     user: nextUser ?? null,
-    sync_settings: getSyncSettings(),
+    sync_settings: getSyncBackupSettings(),
     cloud_board: getCloudBoardCreds(),
   }), []);
 
@@ -391,6 +497,36 @@ export default function App() {
     window.__gsToast = window.setTimeout(() => setToastMsg(""), 2600);
   }, []);
 
+  useEffect(() => {
+    let alive = true;
+    const refresh = async () => {
+      const loadId = ++customBackgroundLoad.current;
+      try {
+        const [images, config] = await Promise.all([listBackgrounds(), getConfig()]);
+        if (!alive || loadId !== customBackgroundLoad.current) {
+          revokeBackgroundUrls(images);
+          return;
+        }
+        const previousImages = customBackgroundImages.current;
+        customBackgroundImages.current = images;
+        setCustomBackgrounds({ ...config, images });
+        revokeBackgroundUrls(previousImages);
+        const notice = consumeBackgroundMigrationNotice();
+        if (notice?.message) toast(notice.message);
+      } catch (error) {
+        if (alive) revokeBackgroundUrls([]);
+      }
+    };
+    const unsubscribe = subscribeCustomBackgrounds(refresh);
+    refresh();
+    return () => {
+      alive = false;
+      unsubscribe();
+      revokeBackgroundUrls(customBackgroundImages.current);
+      customBackgroundImages.current = [];
+    };
+  }, [toast]);
+
   useQbankAutoRefresh({
     enabled: authReady && (loc.pathname === "/bank" || loc.pathname === "/settings"),
     user,
@@ -537,11 +673,14 @@ export default function App() {
     user, authExpired, doLogin, doLogout, toast, seedStatus,
     soundOn, toggleSound,
   };
+  const isPracticeQuestion = loc.pathname.startsWith("/practice/") &&
+    loc.pathname !== "/practice/start";
 
   return (
     <Ctx.Provider value={ctx}>
       <OverlapAudit />
-      <div className="shell">
+      <div className={`shell${customBackgrounds.enabled && customBackgrounds.images.length ? " has-custom-background" : ""}`}>
+      <CustomBackgroundLayer settings={customBackgrounds} />
       <div className="p-aurora-spin" aria-hidden="true" />
       <div className="p-bg-grid" aria-hidden="true" />
       <div className="p-motes" aria-hidden="true" />
@@ -557,6 +696,7 @@ export default function App() {
             <Route path="/diagnostic" element={<Diagnostic />} />
             <Route path="/me" element={<Profile />} />
             <Route path="/books/:kind" element={<StudyBooks />} />
+            <Route path="/leaderboard" element={<Leaderboard />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/login" element={<Login />} />
             <Route path="/about" element={<About />} />
@@ -576,28 +716,49 @@ export default function App() {
             <Route path="*" element={<div className="container"><div className="empty">这一页不存在。<NavLink to="/bank" style={{ color: "var(--accent)" }}>回题库</NavLink></div></div>} />
           </Routes>
         </main>
-        <footer className="footer">
-          <div className="footer-inner">
-            <span>题目仅用于个人学习与教学 · 版权归原作者与出版方</span>
-            <NavLink to="/guide">使用说明</NavLink>
-            <NavLink to="/about">免责声明</NavLink>
-            <NavLink to="/teacher">教师</NavLink>
-            <button
-              type="button"
-              onClick={() => {
-                // 已经在管理员模式：直接进运营页，不再二次要口令；退出走运营页里的「退出管理员」
-                if (adminOn) { nav("/admin/import"); return; }
-                setAdminInput("");
-                setAdminErr("");
-                setAdminOpen(true);
-              }}
-              style={{ background: "none", border: 0, color: "var(--ink-3)", cursor: "pointer", fontSize: "var(--xs)", padding: 0 }}
-            >
-              管理员
-            </button>
-            <span style={{ marginLeft: "auto" }}>V2.0</span>
-          </div>
-        </footer>
+        {/* 做题页底部固定操作条会与文档流末尾的版权页脚争夺视口底线。 */}
+        {!isPracticeQuestion && (
+          <footer className="footer" data-site-footer>
+            <div className="footer-inner">
+              <span className="footer-credit">
+                开发者：牟一诚　·　指导教师：韩邦合　·　
+                <details
+                  className="footer-team"
+                  onToggle={(event) => {
+                    const details = event.currentTarget;
+                    if (!details.open) return;
+                    window.requestAnimationFrame(() => {
+                      details.querySelector(".footer-team-list")
+                        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+                    });
+                  }}
+                >
+                  <summary>团队 ▼</summary>
+                  <div className="footer-team-list">
+                    {TEAM_NAMES.map((name) => <span key={name}>{name}</span>)}
+                  </div>
+                </details>
+              </span>
+              <NavLink to="/guide">使用说明</NavLink>
+              <NavLink to="/about">免责声明</NavLink>
+              <NavLink to="/teacher">教师</NavLink>
+              <button
+                type="button"
+                className="footer-admin"
+                onClick={() => {
+                  // 已经在管理员模式：直接进运营页，不再二次要口令；退出走运营页里的「退出管理员」
+                  if (adminOn) { nav("/admin/import"); return; }
+                  setAdminInput("");
+                  setAdminErr("");
+                  setAdminOpen(true);
+                }}
+              >
+                管理员
+              </button>
+              <span className="footer-version">V2.0</span>
+            </div>
+          </footer>
+        )}
       </div>
 
       {toastMsg && <div className="toast">{toastMsg}</div>}

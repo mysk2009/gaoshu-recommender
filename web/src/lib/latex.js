@@ -367,7 +367,10 @@ function readBracedGroup(input, start) {
  * while removing tags and labels before rendering.
  */
 export function sanitizeLatex(tex) {
-  const value = String(tex ?? "");
+  const value = String(tex ?? "").replace(
+    /(\^|_|\\(?:sp|sb))\s*\{\s*\}/g,
+    "",
+  );
   const command = /\\(tag\*?|label)(?![A-Za-z])/g;
   let output = "";
   let suffix = "";
@@ -459,14 +462,18 @@ export function renderLatex(tex, display) {
     ),
   );
   try {
+    const html = katex.renderToString(katexTex, {
+      displayMode: display,
+      throwOnError: true,
+      strict: false,
+      output: "html",
+    });
+    if (html.includes("katex-error") || /<merror(?:\s|>)/i.test(html)) {
+      throw new Error("KaTeX returned an error node");
+    }
     return {
       ok: true,
-      html: katex.renderToString(katexTex, {
-        displayMode: display,
-        throwOnError: true,
-        strict: false,
-        output: "html",
-      }),
+      html,
     };
   } catch (error) {
     return { ok: false, html: "", error };
@@ -488,26 +495,192 @@ function stripFormulaDelimiters(value) {
 
 const _GREEK = {alpha:"α",beta:"β",gamma:"γ",delta:"δ",Delta:"Δ",epsilon:"ε",varepsilon:"ε",theta:"θ",lambda:"λ",Lambda:"Λ",mu:"μ",nu:"ν",pi:"π",rho:"ρ",sigma:"σ",tau:"τ",phi:"φ",varphi:"φ",omega:"ω",Omega:"Ω",Sigma:"Σ",infty:"∞",pm:"±",mp:"∓",times:"×",cdot:"·",div:"÷",neq:"≠",le:"≤",leq:"≤",ge:"≥",geq:"≥",approx:"≈",equiv:"≡",prime:"′",ldots:"…",cdots:"⋯",to:"→",rightarrow:"→",Rightarrow:"⇒",in:"∈",forall:"∀",exists:"∃",partial:"∂",sum:"∑",int:"∫",sqrt:"√"};
 
+const SUPERSCRIPT_DIGITS = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+const FALLBACK_FUNCTIONS = new Set([
+  "arccos", "arcsin", "arctan", "arg", "cos", "cot", "coth", "csc",
+  "deg", "det", "dim", "exp", "gcd", "hom", "inf", "ker", "lg", "lim",
+  "liminf", "limsup", "ln", "log", "max", "min", "Pr", "sec", "sin",
+  "sinh", "sup", "tan", "tanh",
+]);
+
+function readFallbackGroup(input, start, open = "{", close = "}") {
+  let cursor = start;
+  while (cursor < input.length && /\s/u.test(input[cursor])) cursor += 1;
+  if (input[cursor] !== open) return null;
+
+  let depth = 1;
+  const bodyStart = cursor + 1;
+  cursor += 1;
+  while (cursor < input.length && depth > 0) {
+    if (input[cursor] === "\\") {
+      cursor += 2;
+      continue;
+    }
+    if (input[cursor] === open) depth += 1;
+    if (input[cursor] === close) depth -= 1;
+    cursor += 1;
+  }
+  if (depth > 0) return null;
+  return { body: input.slice(bodyStart, cursor - 1), end: cursor };
+}
+
+function readFallbackArgument(input, start) {
+  let cursor = start;
+  while (cursor < input.length && /\s/u.test(input[cursor])) cursor += 1;
+  if (cursor >= input.length) return null;
+  if (input[cursor] === "{") {
+    return readFallbackGroup(input, cursor);
+  }
+  if (input[cursor] === "\\") {
+    const command = /^\\(?:[A-Za-z]+|.)/u.exec(input.slice(cursor));
+    if (!command) return null;
+    return { body: command[0], end: cursor + command[0].length };
+  }
+  return { body: input[cursor], end: cursor + 1 };
+}
+
+function toSuperscript(value) {
+  if (!/^\d+$/.test(value)) return "";
+  return Array.from(value, (digit) => SUPERSCRIPT_DIGITS[Number(digit)]).join("");
+}
+
+/**
+ * Deterministic plain-text rendering for formulas KaTeX cannot parse.
+ * Fractions and scripts stay structural instead of becoming unrelated tokens.
+ */
+function renderFallbackTex(tex) {
+  const input = String(tex ?? "");
+  let output = "";
+  let cursor = 0;
+
+  while (cursor < input.length) {
+    const character = input[cursor];
+
+    if (character === "\\") {
+      const commandMatch = /^\\([A-Za-z]+|.)/u.exec(input.slice(cursor));
+      if (!commandMatch) {
+        cursor += 1;
+        continue;
+      }
+      const command = commandMatch[1];
+      cursor += commandMatch[0].length;
+
+      if (command === "frac" || command === "dfrac" || command === "tfrac") {
+        const numerator = readFallbackArgument(input, cursor);
+        const denominator = numerator
+          ? readFallbackArgument(input, numerator.end)
+          : null;
+        if (numerator && denominator) {
+          output += `(${renderFallbackTex(numerator.body)})/(${renderFallbackTex(denominator.body)})`;
+          cursor = denominator.end;
+        }
+        continue;
+      }
+
+      if (command === "sqrt") {
+        let index = "";
+        let position = cursor;
+        while (position < input.length && /\s/u.test(input[position])) position += 1;
+        if (input[position] === "[") {
+          const optional = readFallbackGroup(input, position, "[", "]");
+          if (optional) {
+            index = renderFallbackTex(optional.body);
+            position = optional.end;
+          }
+        }
+        const radicand = readFallbackArgument(input, position);
+        if (radicand) {
+          output += `${index ? `${index}√` : "√"}(${renderFallbackTex(radicand.body)})`;
+          cursor = radicand.end;
+        }
+        continue;
+      }
+
+      if (
+        ["text", "textrm", "textnormal", "mathrm", "mathbf", "mathit",
+          "mathsf", "mathtt", "operatorname", "overline", "underline",
+          "bar", "vec", "hat"].includes(command)
+      ) {
+        const argument = readFallbackArgument(input, cursor);
+        if (argument) {
+          output += renderFallbackTex(argument.body);
+          cursor = argument.end;
+        }
+        continue;
+      }
+
+      if (command === "begin" || command === "end") {
+        const environment = readFallbackArgument(input, cursor);
+        if (environment) {
+          cursor = environment.end;
+          if (command === "begin" && environment.body.trim() === "array") {
+            const columnSpec = readFallbackArgument(input, cursor);
+            if (columnSpec) cursor = columnSpec.end;
+          }
+        }
+        continue;
+      }
+      if (["left", "right", "limits", "displaystyle", "textstyle"].includes(command)) {
+        continue;
+      }
+      if ([",", ";", ":", "!", " ", "quad", "qquad"].includes(command)) {
+        output += " ";
+        continue;
+      }
+      if (command === "\\") {
+        output += "\n";
+        continue;
+      }
+      if (FALLBACK_FUNCTIONS.has(command)) {
+        output += command;
+        continue;
+      }
+      output += _GREEK[command] || command;
+      continue;
+    }
+
+    if (character === "^" || character === "_") {
+      const argument = readFallbackArgument(input, cursor + 1);
+      if (!argument) {
+        cursor += 1;
+        continue;
+      }
+      const body = renderFallbackTex(argument.body).trim();
+      cursor = argument.end;
+      if (!body) continue;
+      const superscript = character === "^" ? toSuperscript(body) : "";
+      output += superscript || `${character}(${body})`;
+      continue;
+    }
+
+    if (character === "{") {
+      const group = readFallbackGroup(input, cursor);
+      if (group) {
+        output += renderFallbackTex(group.body);
+        cursor = group.end;
+        continue;
+      }
+    }
+
+    if (character === "}" || character === "$") {
+      cursor += 1;
+      continue;
+    }
+
+    output += character;
+    cursor += 1;
+  }
+
+  return output;
+}
+
 /** 兜底文本：保留上下标与常见符号，绝不把 r^{2} 抹成 "r 2"。 */
 export function plainMathFallback(value) {
-  let tex = stripFormulaDelimiters(String(value ?? ""));
-  tex = tex
-    .replace(/\\(?:mathrm|text|mbox|operatorname|mathbf|mathit)\s*\{([^{}]*)\}/g, "$1")
-    .replace(/\\d?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, "($1)/($2)")
-    .replace(/\\sqrt\s*\{([^{}]*)\}/g, "√($1)")
-    .replace(/\\(?:left|right|,|!|;|:|quad|qquad|displaystyle|limits)(?![A-Za-z])/g, " ")
-    .replace(/\\[,;:!]/g, " ")
-    .replace(/\\([A-Za-z]+)/g, (m, name) => _GREEK[name] || name)
-    .replace(/\\/g, "");
-  // ^{...} / _{...} 保留为 ^(...) / _(...)，简单数字直接转上标
-  tex = tex
-    .replace(/\^\s*\{\s*([0-9])\s*\}/g, (m, d) => "⁰¹²³⁴⁵⁶⁷⁸⁹"[Number(d)])
-    .replace(/\^\s*\{\s*([^{}]*?)\s*\}/g, "^($1)")
-    .replace(/_\s*\{\s*([^{}]*?)\s*\}/g, "_($1)")
-    .replace(/[${}]/g, "")
+  const tex = stripFormulaDelimiters(String(value ?? ""));
+  return renderFallbackTex(tex)
     .replace(/[ \t]+/g, " ")
+    .replace(/ *\n */g, "\n")
     .trim();
-  return tex;
 }
 
 /**

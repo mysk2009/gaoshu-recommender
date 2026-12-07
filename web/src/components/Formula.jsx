@@ -1,11 +1,8 @@
 import React from "react";
-import katex from "katex";
 import {
   FORMULA_OVERFLOW_STYLE,
   parseFormulaParts,
-  plainMathFallback,
-  renderLatex,
-  sanitizeLatex,
+  renderFormulaPart,
 } from "../lib/latex";
 import { renderAiText } from "../lib/aiText";
 
@@ -33,27 +30,7 @@ function FormulaPart({ part, block }) {
     return <span style={{ whiteSpace: "pre-wrap" }}>{part.value}</span>;
   }
 
-  let rendered = renderLatex(part.tex, part.display);
-  if (!rendered.ok) {
-    try {
-      rendered = {
-        ok: true,
-        html: katex.renderToString(sanitizeLatex(part.tex), {
-          displayMode: part.display,
-          throwOnError: false,
-          strict: "ignore",
-          output: "html",
-        }),
-      };
-    } catch (error) {
-      rendered = {
-        ok: false,
-        html: "",
-        error,
-        fallback: plainMathFallback(part.value),
-      };
-    }
-  }
+  const rendered = renderFormulaPart(part);
   if (!rendered.ok) {
     return (
       <span className="formula-fallback" style={FALLBACK_STYLE}>
