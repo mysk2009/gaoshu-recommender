@@ -15,8 +15,10 @@ if not MANIFEST or not os.path.isfile(MANIFEST):
 datas = [
     (os.path.join(ROOT, "web", "dist"), "web/dist"),
     (os.path.join(ROOT, "data", "knowledge_points.json"), "data"),
+    (os.path.join(ROOT, "data", "questions.db"), "data"),
     (os.path.join(ROOT, "data", "questions.csv"), "data"),
     (os.path.join(ROOT, "data", "qbank_official.json"), "data"),
+    (os.path.join(ROOT, "data", "qbank_version.json"), "data"),
     (os.path.join(ROOT, "data", "kp_aliases.json"), "data"),
     (os.path.join(ROOT, "data", "images"), "data/images"),
     (os.path.join(ROOT, "update_config.json"), "."),

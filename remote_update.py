@@ -8,11 +8,13 @@ external ``runtime/app`` tree is broken.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import logging
 import os
 import re
 import shutil
+import socket
 import sys
 import threading
 import time
@@ -20,14 +22,22 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
 SCHEMA_VERSION = 1
 ALLOWED_PREFIXES = ("app/", "web/dist/")
+# 根目录下允许单独更新的文件（精确匹配，不做前缀放行）
+ALLOWED_ROOT_FILES = ("remote_update.py",)
 WEB_DIST_PREFIX = "web/dist/"
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico")
 MAX_MANIFEST_BYTES = 512 * 1024
 USER_AGENT = "GaoshuTiku-Updater/1"
+DOWNLOAD_IDLE_TIMEOUT_SECONDS = 90
+STATUS_STALE_TIMEOUT_SECONDS = 10 * 60
+STATUS_LOCK_TIMEOUT_SECONDS = 0.25
+DEFAULT_MANIFEST_URL = "https://gaoshu-update.onrender.com/latest.json"
 
 _log = logging.getLogger("gaoshu.updater")
 _install_root_override = None
@@ -35,6 +45,8 @@ _runtime_root_override = None
 _status_lock = threading.RLock()
 _worker_lock = threading.Lock()
 _worker = None
+_worker_stop_requested = threading.Event()
+_active_download_response = None
 _restart_requested = threading.Event()
 _UNSET = object()
 _IN_PROGRESS_STATES = frozenset(
@@ -47,6 +59,14 @@ class UpdateError(RuntimeError):
 
 
 class OfflineError(UpdateError):
+    pass
+
+
+class _DownloadStalledError(OfflineError):
+    pass
+
+
+class _UpdateCancelled(Exception):
     pass
 
 
@@ -104,6 +124,9 @@ def runtime_root():
         return os.path.abspath(override)
     if _runtime_root_override:
         return _runtime_root_override
+    if not getattr(sys, "frozen", False) and not is_macos():
+        # 源码模式（python run.py / 启动高数题库.bat）：业务代码就在 app/
+        return install_root()
     if is_macos():
         return os.path.join(user_data_root(), "runtime")
     return os.path.join(install_root(), "runtime")
@@ -298,10 +321,10 @@ def load_config():
     if not isinstance(raw, dict):
         raw = {}
     manifest_url = (
-        os.environ.get("GS_UPDATE_MANIFEST_URL")
-        or raw.get("manifest_url")
-        or ""
-    ).strip()
+        (os.environ.get("GS_UPDATE_MANIFEST_URL") or "").strip()
+        or str(raw.get("manifest_url") or "").strip()
+        or DEFAULT_MANIFEST_URL
+    )
     return {
         "manifest_url": manifest_url,
         "auto_check": bool(raw.get("auto_check", True)),
@@ -324,27 +347,74 @@ def _default_status():
         "checkedAt": "",
         "backup": "",
         "error": "",
+        "warnings": [],
         "configured": bool(load_config()["manifest_url"]),
     }
 
 
-def get_status():
-    with _status_lock:
+def degraded_status(state="busy", message="更新服务响应较慢，请稍后重试"):
+    """Return a fast, file-I/O-free status snapshot."""
+    return {
+        "state": state,
+        "message": message,
+        "currentVersion": "unknown",
+        "availableVersion": "",
+        "progress": 0,
+        "changedFiles": 0,
+        "downloadedBytes": 0,
+        "totalBytes": 0,
+        "checkedAt": "",
+        "backup": "",
+        "error": "",
+        "warnings": [],
+        "configured": None,
+        "running": None,
+        "restartPending": _restart_requested.is_set(),
+        "degraded": True,
+    }
+
+
+def get_status(timeout=STATUS_LOCK_TIMEOUT_SECONDS):
+    """Read updater status without ever waiting indefinitely for its locks."""
+    try:
+        wait_seconds = max(0.0, float(timeout))
+    except (TypeError, ValueError):
+        wait_seconds = STATUS_LOCK_TIMEOUT_SECONDS
+    deadline = time.monotonic() + wait_seconds
+    if not _status_lock.acquire(timeout=wait_seconds):
+        return degraded_status(
+            "busy", "更新器正忙，暂时无法读取状态，请稍后重试"
+        )
+    try:
         status = _read_json(_status_path(), None)
         if not isinstance(status, dict):
             status = _default_status()
-        running = _worker_is_alive()
-        if status.get("state") in _IN_PROGRESS_STATES and not running:
-            status = _set_status(
+        running = _worker_is_alive(max(0.0, deadline - time.monotonic()))
+        if running is None:
+            return degraded_status(
+                "busy", "更新器正忙，暂时无法读取状态，请稍后重试"
+            )
+        in_progress = status.get("state") in _IN_PROGRESS_STATES
+        stale = in_progress and _status_is_stale(status)
+        if in_progress and (not running or stale):
+            # Do not mutate the status file or stop the worker from a status
+            # read.  Either action can block behind the worker and recreate the
+            # exact request starvation this fast path is meant to prevent.
+            status = dict(status)
+            status.update(
                 state="interrupted",
                 message="上次更新中断，可以重新检查",
                 progress=0,
+                error="",
             )
-        status["currentVersion"] = current_version()
-        status["configured"] = bool(load_config()["manifest_url"])
+        status = dict(status)
+        status.setdefault("currentVersion", "unknown")
+        status.setdefault("configured", None)
         status["running"] = running
         status["restartPending"] = _restart_requested.is_set()
-        return dict(status)
+        return status
+    finally:
+        _status_lock.release()
 
 
 def _set_status(**changes):
@@ -360,9 +430,53 @@ def _set_status(**changes):
         return dict(status)
 
 
-def _worker_is_alive():
-    with _worker_lock:
+def _worker_is_alive(timeout=None):
+    if timeout is None:
+        acquired = _worker_lock.acquire()
+    else:
+        acquired = _worker_lock.acquire(timeout=max(0.0, float(timeout)))
+    if not acquired:
+        return None
+    try:
         return bool(_worker and _worker.is_alive())
+    finally:
+        _worker_lock.release()
+
+
+def _status_is_stale(status, now=None):
+    raw = str(status.get("updatedAt") or "").strip()
+    if not raw:
+        return False
+    try:
+        updated_at = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    if updated_at.tzinfo is None:
+        updated_at = updated_at.replace(tzinfo=current.tzinfo)
+    try:
+        age = current - updated_at.astimezone(timezone.utc)
+    except (OverflowError, TypeError, ValueError):
+        return False
+    return age.total_seconds() > STATUS_STALE_TIMEOUT_SECONDS
+
+
+def _request_worker_stop():
+    _worker_stop_requested.set()
+    with _worker_lock:
+        response = _active_download_response
+    if response is not None:
+        try:
+            response.close()
+        except Exception:
+            pass
+
+
+def _raise_if_worker_stopped():
+    if _worker_stop_requested.is_set():
+        raise _UpdateCancelled()
 
 
 def _manifest_file(path):
@@ -370,6 +484,42 @@ def _manifest_file(path):
         relative = PurePosixPath(path).relative_to("web/dist").parts
         return os.path.join(web_dist_root(), *relative)
     return os.path.join(runtime_root(), *PurePosixPath(path).parts)
+
+
+def _replace_file_across_disks(source, target):
+    """跨盘也安全的「替换目标文件」：先拷到目标同盘的临时名，再 rename。"""
+    source = Path(source)
+    target = Path(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if _same_drive(source, target):
+        os.replace(source, target)
+        return
+    tmp = target.with_name(target.name + ".upd-new")
+    try:
+        if tmp.exists():
+            tmp.unlink()
+    except OSError:
+        pass
+    try:
+        shutil.copy2(source, tmp)
+        os.replace(tmp, target)
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+    try:
+        source.unlink()
+    except OSError:
+        pass
+
+
+def _same_drive(left, right):
+    try:
+        return Path(left).resolve().drive.lower() == Path(right).resolve().drive.lower()
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def _file_sha256(path):
@@ -380,6 +530,97 @@ def _file_sha256(path):
     return digest.hexdigest()
 
 
+def _is_image(rel_path: str) -> bool:
+    return str(rel_path).lower().endswith(IMAGE_EXTS)
+
+
+def _read_file_prefix(path, size=12):
+    with open(path, "rb") as handle:
+        return handle.read(size)
+
+
+def _validate_image_content(rel_path, header, context="图片"):
+    """Reject empty payloads and payloads without a supported image header."""
+    header = bytes(header or b"")
+    if not header:
+        raise UpdateError(
+            "%s图片校验失败：%s（内容为空）" % (context, rel_path)
+        )
+    valid = (
+        header.startswith(b"\x89PNG\r\n\x1a\n")
+        or header.startswith(b"\xff\xd8\xff")
+        or header.startswith((b"GIF87a", b"GIF89a"))
+        or (
+            len(header) >= 12
+            and header.startswith(b"RIFF")
+            and header[8:12] == b"WEBP"
+        )
+        or header.startswith(b"\x00\x00\x01\x00")
+    )
+    if not valid:
+        raise UpdateError(
+            "%s图片校验失败：%s（内容不是支持的图片格式）"
+            % (context, rel_path)
+        )
+
+
+def _validate_download_content(
+    rel_path,
+    actual_size,
+    expected_size,
+    actual_sha256=None,
+    expected_sha256=None,
+    context="文件",
+    content_header=None,
+):
+    """Validate one downloaded or staged file.
+
+    Images are accepted when they contain a valid image header.  Byte size and
+    SHA-256 are deliberately ignored for images because CDN recompression may
+    change both.  Non-images always require an exact size and SHA-256 match.
+    """
+    actual_size = int(actual_size)
+    expected_size = int(expected_size)
+    if _is_image(rel_path):
+        if actual_size <= 0:
+            raise UpdateError(
+                "%s图片校验失败：%s（内容为空）" % (context, rel_path)
+            )
+        _validate_image_content(rel_path, content_header, context)
+        return
+    if actual_size != expected_size:
+        raise UpdateError(
+            "%s文件大小校验失败：%s（实际 %d 字节，清单 %d 字节）"
+            % (context, rel_path, actual_size, expected_size)
+        )
+    if actual_sha256 != expected_sha256:
+        raise UpdateError(
+            "%ssha256 校验失败：%s（实际 %d 字节，清单 %d 字节）"
+            % (context, rel_path, actual_size, expected_size)
+        )
+
+
+def _validate_manifest_file(path, item, context="文件"):
+    actual_size = os.path.getsize(path)
+    if _is_image(item["path"]):
+        _validate_download_content(
+            item["path"],
+            actual_size,
+            item["size"],
+            context=context,
+            content_header=_read_file_prefix(path),
+        )
+        return
+    _validate_download_content(
+        item["path"],
+        actual_size,
+        item["size"],
+        _file_sha256(path),
+        item["sha256"],
+        context,
+    )
+
+
 def _validate_relative_path(raw):
     text = str(raw or "").replace("\\", "/").strip()
     path = PurePosixPath(text)
@@ -388,7 +629,10 @@ def _validate_relative_path(raw):
         or path.is_absolute()
         or ".." in path.parts
         or "." in path.parts
-        or not any(text.startswith(prefix) for prefix in ALLOWED_PREFIXES)
+        or not (
+            any(text.startswith(prefix) for prefix in ALLOWED_PREFIXES)
+            or text in ALLOWED_ROOT_FILES
+        )
     ):
         raise UpdateError("清单包含不允许的文件路径：%s" % raw)
     return path.as_posix()
@@ -470,12 +714,12 @@ def _compare(remote):
         matches = False
         if os.path.isfile(target):
             try:
-                matches = (
-                    os.path.getsize(target) == item["size"]
-                    and _file_sha256(target) == item["sha256"]
-                )
+                _validate_manifest_file(target, item, "本地")
+                matches = True
                 current_files[item["path"]] = item["sha256"]
             except OSError:
+                matches = False
+            except UpdateError:
                 matches = False
         if not matches:
             changed.append(dict(item))
@@ -488,36 +732,104 @@ def _compare(remote):
     new_paths = {item["path"] for item in remote["files"]}
     removed = sorted(
         path for path in old_paths - new_paths
-        if path and any(path.startswith(prefix) for prefix in ALLOWED_PREFIXES)
+        if path and (
+            any(path.startswith(prefix) for prefix in ALLOWED_PREFIXES)
+            or path in ALLOWED_ROOT_FILES
+        )
     )
     version_changed = str(previous.get("version") or "") != remote["version"]
     return changed, removed, version_changed or bool(changed or removed)
 
 
 def _download_file(item, destination, progress_cb):
+    global _active_download_response
     request = urllib.request.Request(item["url"], headers={"User-Agent": USER_AGENT})
     digest = hashlib.sha256()
     written = 0
+    last_progress = time.monotonic()
     os.makedirs(os.path.dirname(destination), exist_ok=True)
     try:
-        with urllib.request.urlopen(request, timeout=20) as response, open(destination, "wb") as out:
-            while True:
-                chunk = response.read(256 * 1024)
-                if not chunk:
-                    break
-                written += len(chunk)
-                if written > item["size"]:
-                    raise UpdateError("下载内容超过清单声明的大小：%s" % item["path"])
-                digest.update(chunk)
-                out.write(chunk)
-                progress_cb(len(chunk))
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        raise OfflineError("下载 %s 失败：%s" % (item["path"], exc))
-    if written != item["size"]:
-        raise UpdateError("下载大小不符：%s" % item["path"])
+        with urllib.request.urlopen(
+            request, timeout=DOWNLOAD_IDLE_TIMEOUT_SECONDS
+        ) as response, open(destination, "wb") as out:
+            last_progress = time.monotonic()
+            status = getattr(response, "status", None)
+            if status is None:
+                status = response.getcode()
+            if status != 200:
+                raise UpdateError(
+                    "下载 %s 返回 HTTP %s，要求 HTTP 200"
+                    % (item["path"], status)
+                )
+            with _worker_lock:
+                _active_download_response = response
+            try:
+                _raise_if_worker_stopped()
+                # read1 returns as soon as any data arrives, so a slow trickle
+                # still refreshes the application-level progress clock.
+                read = getattr(response, "read1", None) or response.read
+                while True:
+                    _raise_if_worker_stopped()
+                    chunk = read(256 * 1024)
+                    now = time.monotonic()
+                    if now - last_progress >= DOWNLOAD_IDLE_TIMEOUT_SECONDS:
+                        raise _DownloadStalledError(
+                            "下载 %s 无响应，请稍后重试" % item["path"]
+                        )
+                    if not chunk:
+                        break
+                    last_progress = now
+                    written += len(chunk)
+                    digest.update(chunk)
+                    out.write(chunk)
+                    progress_cb(len(chunk))
+            finally:
+                with _worker_lock:
+                    if _active_download_response is response:
+                        _active_download_response = None
+    except _UpdateCancelled:
+        raise
+    except _DownloadStalledError:
+        raise
+    except (
+        urllib.error.URLError,
+        TimeoutError,
+        socket.timeout,
+        OSError,
+        ValueError,
+        http.client.HTTPException,
+    ) as exc:
+        _raise_if_worker_stopped()
+        stalled = (
+            isinstance(exc, (TimeoutError, socket.timeout))
+            or time.monotonic() - last_progress >= DOWNLOAD_IDLE_TIMEOUT_SECONDS
+        )
+        if stalled:
+            raise _DownloadStalledError(
+                "下载 %s 无响应，请稍后重试" % item["path"]
+            ) from exc
+        raise OfflineError("下载 %s 失败：%s" % (item["path"], exc)) from exc
+    except Exception:
+        _raise_if_worker_stopped()
+        raise
     actual = digest.hexdigest()
-    if actual != item["sha256"]:
-        raise UpdateError("sha256 校验失败：%s" % item["path"])
+    _validate_download_content(
+        item["path"],
+        written,
+        item["size"],
+        actual,
+        item["sha256"],
+        "下载",
+        _read_file_prefix(destination) if _is_image(item["path"]) else None,
+    )
+    if _is_image(item["path"]):
+        _log.info(
+            "图片内容校验通过：%s（实际 %d 字节，清单 %d 字节）",
+            item["path"],
+            written,
+            item["size"],
+        )
+    return written
 
 
 def _make_backup(old_version, files, old_manifest):
@@ -617,6 +929,8 @@ def _restore_entries_needed(journal):
 
 
 def _apply(remote, config, auto):
+    _raise_if_worker_stopped()
+    warnings = []
     old_manifest = _current_manifest()
     old_version = str((old_manifest or {}).get("version") or current_version())
     changed, removed, has_update = _compare(remote)
@@ -628,6 +942,7 @@ def _apply(remote, config, auto):
             progress=100,
             changedFiles=0,
             checkedAt=_now_iso(),
+            warnings=[],
         )
         return get_status()
 
@@ -638,6 +953,7 @@ def _apply(remote, config, auto):
         changedFiles=len(changed) + len(removed),
         progress=0,
         checkedAt=_now_iso(),
+        warnings=[],
     )
     if not auto:
         return get_status()
@@ -660,27 +976,50 @@ def _apply(remote, config, auto):
 
     def progress(count):
         nonlocal downloaded
+        _raise_if_worker_stopped()
         downloaded += count
         percent = min(96, int(downloaded * 96 / total_bytes)) if total_bytes else 96
         _set_status(progress=percent, downloadedBytes=downloaded)
 
     staged = []
+    skipped_images = set()
     manifest_offset = 0
     for item in changed:
+        _raise_if_worker_stopped()
         destination = os.path.join(stage_dir, *PurePosixPath(item["path"]).parts)
-        _download_file(item, destination, progress)
-        staged.append((destination, item))
+        try:
+            _download_file(item, destination, progress)
+        except _UpdateCancelled:
+            raise
+        except UpdateError as exc:
+            if not _is_image(item["path"]):
+                raise
+            warning = "图片更新失败，已跳过：%s（%s）" % (
+                item["path"],
+                exc,
+            )
+            warnings.append(warning)
+            skipped_images.add(item["path"])
+            _log.warning("%s", warning)
+            try:
+                if os.path.exists(destination):
+                    os.remove(destination)
+            except OSError:
+                pass
+        else:
+            staged.append((destination, item))
         manifest_offset += 1
         _set_status(message="正在下载 %d/%d" % (manifest_offset, len(changed)))
 
+    _raise_if_worker_stopped()
     _set_status(state="verifying", message="正在校验所有下载文件", progress=98)
     for destination, item in staged:
-        if os.path.getsize(destination) != item["size"] or _file_sha256(destination) != item["sha256"]:
-            raise UpdateError("暂存文件校验失败：%s" % item["path"])
+        _validate_manifest_file(destination, item, "暂存")
 
     all_paths = [
         item["path"] for item in remote["files"]
     ] + removed
+    _raise_if_worker_stopped()
     _set_status(state="backing_up", message="正在备份原版本", progress=99)
     backup_dir, entries, manifest_backup = _make_backup(
         old_version, all_paths, old_manifest,
@@ -707,15 +1046,16 @@ def _apply(remote, config, auto):
             source = stage_by_path.get(item["path"])
             if source:
                 os.makedirs(os.path.dirname(target), exist_ok=True)
-                os.replace(source, target)
+                _replace_file_across_disks(source, target)
         for relative in removed:
             target = _manifest_file(relative)
             if os.path.exists(target):
                 os.remove(target)
         for item in remote["files"]:
+            if item["path"] in skipped_images:
+                continue
             target = _manifest_file(item["path"])
-            if os.path.getsize(target) != item["size"] or _file_sha256(target) != item["sha256"]:
-                raise UpdateError("替换后校验失败：%s" % item["path"])
+            _validate_manifest_file(target, item, "替换后")
         _atomic_json(local_manifest_path(), remote)
     except Exception as exc:
         _rollback_journal(journal, exc)
@@ -735,15 +1075,19 @@ def _apply(remote, config, auto):
             shutil.rmtree(stage_dir)
         except OSError:
             pass
+        message = "已更新到 %s" % remote["version"]
+        if warnings:
+            message += "（%d 张图片未更新）" % len(warnings)
         _set_status(
             state="updated",
-            message="已更新到 %s" % remote["version"],
+            message=message,
             currentVersion=remote["version"],
             availableVersion="",
             progress=100,
             changedFiles=len(changed) + len(removed),
             backup=backup_dir,
             error="",
+            warnings=warnings,
         )
         if (
             config.get("auto_restart", True)
@@ -755,8 +1099,15 @@ def _apply(remote, config, auto):
 
 def _worker_main(manifest_url, auto_apply):
     try:
-        _set_status(state="checking", message="正在检查软件更新", progress=0, error="")
+        _set_status(
+            state="checking",
+            message="正在检查软件更新",
+            progress=0,
+            error="",
+            warnings=[],
+        )
         remote = _fetch_manifest(manifest_url)
+        _raise_if_worker_stopped()
         changed, removed, has_update = _compare(remote)
         if not has_update:
             _set_status(
@@ -767,6 +1118,7 @@ def _worker_main(manifest_url, auto_apply):
                 progress=100,
                 checkedAt=_now_iso(),
                 error="",
+                warnings=[],
             )
             return
         _set_status(
@@ -780,6 +1132,15 @@ def _worker_main(manifest_url, auto_apply):
         )
         if auto_apply:
             _apply(remote, load_config(), True)
+    except _UpdateCancelled:
+        return
+    except _DownloadStalledError as exc:
+        _set_status(
+            state="failed",
+            message="更新失败，原版本未改动",
+            error=str(exc),
+            progress=0,
+        )
     except OfflineError as exc:
         _set_status(
             state="offline",
@@ -809,19 +1170,28 @@ def _worker_main(manifest_url, auto_apply):
 
 def _start_worker(manifest_url, auto_apply):
     global _worker
+    already_running = False
     with _worker_lock:
         if _worker and _worker.is_alive():
-            return get_status()
-        _worker = threading.Thread(
-            target=_worker_main,
-            args=(manifest_url, auto_apply),
-            name="gaoshu-updater",
-            daemon=True,
-        )
-        _worker.start()
+            already_running = True
+        else:
+            _worker_stop_requested.clear()
+            _worker = threading.Thread(
+                target=_worker_main,
+                args=(manifest_url, auto_apply),
+                name="gaoshu-updater",
+                daemon=True,
+            )
+            _worker.start()
+    if already_running:
+        return get_status()
     for _ in range(20):
         status = get_status()
-        if status.get("state") == "checking":
+        if status.get("degraded") or status.get("state") in {
+            "checking",
+            "busy",
+            "unknown",
+        }:
             break
         time.sleep(0.01)
     return get_status()
@@ -902,7 +1272,7 @@ def rollback_installed_update():
         os.makedirs(os.path.dirname(target), exist_ok=True)
         temp = target + ".rollback.tmp"
         shutil.copy2(source, temp)
-        os.replace(temp, target)
+        _replace_file_across_disks(temp, target)
         restored += 1
     _atomic_json(local_manifest_path(), previous_manifest)
     try:

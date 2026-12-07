@@ -27,17 +27,40 @@ INSTALL_ROOT = (
 if INSTALL_ROOT not in sys.path:
     sys.path.insert(0, INSTALL_ROOT)
 
-import remote_update  # noqa: E402
+# 外部 runtime 先入 sys.path，并优先从磁盘加载更新器本体：
+# 这样更新器自己能被打包进 runtime/ 并被远程更新替换（exe 内那份只作兜底）。
+_FROZEN = bool(getattr(sys, "frozen", False))
+_RUNTIME_DIR_PRE = ""
+if _FROZEN:
+    _RUNTIME_DIR_PRE = os.path.join(INSTALL_ROOT, "runtime")
+    if not os.path.isdir(_RUNTIME_DIR_PRE):
+        _RUNTIME_DIR_PRE = os.path.join(INSTALL_ROOT, "_internal", "runtime")
+    if os.path.isdir(_RUNTIME_DIR_PRE) and _RUNTIME_DIR_PRE not in sys.path:
+        sys.path.insert(0, _RUNTIME_DIR_PRE)
+
+_updater_ext = os.path.join(_RUNTIME_DIR_PRE, "remote_update.py")
+if _RUNTIME_DIR_PRE and os.path.isfile(_updater_ext):
+    import importlib.util as _ilu
+
+    _spec = _ilu.spec_from_file_location("remote_update", _updater_ext)
+    remote_update = _ilu.module_from_spec(_spec)
+    sys.modules["remote_update"] = remote_update
+    _spec.loader.exec_module(remote_update)
+else:
+    import remote_update  # noqa: E402
 
 remote_update.configure(INSTALL_ROOT)
 if sys.platform == "darwin":
     remote_update.ensure_macos_runtime()
     RUNTIME_DIR = remote_update.runtime_root()
-else:
+elif _FROZEN:
     RUNTIME_DIR = os.path.join(INSTALL_ROOT, "runtime")
     if not os.path.isdir(RUNTIME_DIR):
         RUNTIME_DIR = os.path.join(INSTALL_ROOT, "_internal", "runtime")
-if os.path.isdir(RUNTIME_DIR) and RUNTIME_DIR not in sys.path:
+else:
+    # 源码模式（python launcher_gui.py / 启动高数题库.bat）：业务代码就在 INSTALL_ROOT\app
+    RUNTIME_DIR = INSTALL_ROOT
+if RUNTIME_DIR and os.path.isdir(RUNTIME_DIR) and RUNTIME_DIR not in sys.path:
     sys.path.insert(0, RUNTIME_DIR)
 remote_update.configure(INSTALL_ROOT, runtime_dir=RUNTIME_DIR)
 

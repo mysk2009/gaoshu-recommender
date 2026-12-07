@@ -1,0 +1,742 @@
+{
+  "ok": true,
+  "fetched_at": "2026-11-29T09:28:20+08:00",
+  "stale": false,
+  "cached": false,
+  "totals": {
+    "roster": 97,
+    "submitted": 0,
+    "manual_submitted": 0,
+    "missing": 97,
+    "attempts": 169,
+    "devices": 8
+  },
+  "review_list": [
+    {
+      "rank": 1,
+      "qid": "GS1-01-1553",
+      "wrong_devices": 3,
+      "devices": 3,
+      "wrong_rate": 1.0,
+      "error_types": {
+        "算错": 1
+      },
+      "avg_use_sec": 16,
+      "reason": "全都错在其他"
+    },
+    {
+      "rank": 2,
+      "qid": "GS1-01-6888",
+      "wrong_devices": 3,
+      "devices": 3,
+      "wrong_rate": 1.0,
+      "error_types": {
+        "不会": 1,
+        "没时间": 2
+      },
+      "avg_use_sec": 5,
+      "reason": "全都错在其他"
+    },
+    {
+      "rank": 3,
+      "qid": "GS1-02-6077",
+      "wrong_devices": 3,
+      "devices": 3,
+      "wrong_rate": 1.0,
+      "error_types": {
+        "不会": 2,
+        "没时间": 1,
+        "看错题": 1
+      },
+      "avg_use_sec": 4,
+      "reason": "全都错在其他"
+    },
+    {
+      "rank": 4,
+      "qid": "GS1-03-1740",
+      "wrong_devices": 3,
+      "devices": 3,
+      "wrong_rate": 1.0,
+      "error_types": {},
+      "avg_use_sec": 5,
+      "reason": "全都做错（没标错因）"
+    },
+    {
+      "rank": 5,
+      "qid": "GS1-01-5684",
+      "wrong_devices": 3,
+      "devices": 5,
+      "wrong_rate": 0.6,
+      "error_types": {
+        "没时间": 1,
+        "看错题": 1,
+        "算错": 1
+      },
+      "avg_use_sec": 4,
+      "reason": "多错在其他"
+    },
+    {
+      "rank": 6,
+      "qid": "GS1-07-8860",
+      "wrong_devices": 2,
+      "devices": 2,
+      "wrong_rate": 1.0,
+      "error_types": {
+        "不会": 1,
+        "算错": 1
+      },
+      "avg_use_sec": 4,
+      "reason": "全都错在其他"
+    },
+    {
+      "rank": 7,
+      "qid": "GS1-01-7292",
+      "wrong_devices": 2,
+      "devices": 3,
+      "wrong_rate": 0.6667,
+      "error_types": {
+        "看错题": 1
+      },
+      "avg_use_sec": 3,
+      "reason": "多错在其他"
+    },
+    {
+      "rank": 8,
+      "qid": "GS1-02-1460",
+      "wrong_devices": 2,
+      "devices": 3,
+      "wrong_rate": 0.6667,
+      "error_types": {},
+      "avg_use_sec": 11,
+      "reason": "部分做错（错误率 67%）"
+    },
+    {
+      "rank": 9,
+      "qid": "GS1-02-8780",
+      "wrong_devices": 2,
+      "devices": 3,
+      "wrong_rate": 0.6667,
+      "error_types": {},
+      "avg_use_sec": 8,
+      "reason": "部分做错（错误率 67%）"
+    },
+    {
+      "rank": 10,
+      "qid": "GS1-02-9038",
+      "wrong_devices": 2,
+      "devices": 3,
+      "wrong_rate": 0.6667,
+      "error_types": {},
+      "avg_use_sec": 4,
+      "reason": "部分做错（错误率 67%）"
+    },
+    {
+      "rank": 11,
+      "qid": "GS1-03-3341",
+      "wrong_devices": 2,
+      "devices": 3,
+      "wrong_rate": 0.6667,
+      "error_types": {},
+      "avg_use_sec": 3,
+      "reason": "部分做错（错误率 67%）"
+    },
+    {
+      "rank": 12,
+      "qid": "GS1-07-9700",
+      "wrong_devices": 2,
+      "devices": 3,
+      "wrong_rate": 0.6667,
+      "error_types": {
+        "不会": 1,
+        "看错题": 1,
+        "算错": 1
+      },
+      "avg_use_sec": 5,
+      "reason": "多错在其他"
+    },
+    {
+      "rank": 13,
+      "qid": "GS1-07-9770",
+      "wrong_devices": 2,
+      "devices": 3,
+      "wrong_rate": 0.6667,
+      "error_types": {
+        "不会": 2
+      },
+      "avg_use_sec": 4,
+      "reason": "多错在其他"
+    },
+    {
+      "rank": 14,
+      "qid": "GS1-07-9894",
+      "wrong_devices": 2,
+      "devices": 3,
+      "wrong_rate": 0.6667,
+      "error_types": {
+        "不会": 1,
+        "算错": 1
+      },
+      "avg_use_sec": 8,
+      "reason": "多错在其他"
+    },
+    {
+      "rank": 15,
+      "qid": "GS1-01-0744",
+      "wrong_devices": 1,
+      "devices": 1,
+      "wrong_rate": 1.0,
+      "error_types": {
+        "算错": 1
+      },
+      "avg_use_sec": 7,
+      "reason": "全都错在其他"
+    },
+    {
+      "rank": 16,
+      "qid": "GS1-01-1765",
+      "wrong_devices": 1,
+      "devices": 1,
+      "wrong_rate": 1.0,
+      "error_types": {
+        "看错题": 1
+      },
+      "avg_use_sec": 4,
+      "reason": "全都错在其他"
+    },
+    {
+      "rank": 17,
+      "qid": "GS1-01-1931",
+      "wrong_devices": 1,
+      "devices": 1,
+      "wrong_rate": 1.0,
+      "error_types": {
+        "算错": 1
+      },
+      "avg_use_sec": 3,
+      "reason": "全都错在其他"
+    },
+    {
+      "rank": 18,
+      "qid": "GS1-01-2948",
+      "wrong_devices": 1,
+      "devices": 1,
+      "wrong_rate": 1.0,
+      "error_types": {
+        "看错题": 1
+      },
+      "avg_use_sec": 7,
+      "reason": "全都错在其他"
+    },
+    {
+      "rank": 19,
+      "qid": "GS1-01-5091",
+      "wrong_devices": 1,
+      "devices": 1,
+      "wrong_rate": 1.0,
+      "error_types": {
+        "不会": 1
+      },
+      "avg_use_sec": 4,
+      "reason": "全都错在其他"
+    },
+    {
+      "rank": 20,
+      "qid": "GS1-01-8654",
+      "wrong_devices": 1,
+      "devices": 1,
+      "wrong_rate": 1.0,
+      "error_types": {
+        "看错题": 1
+      },
+      "avg_use_sec": 4,
+      "reason": "全都错在其他"
+    }
+  ],
+  "missing": [
+    {
+      "student_no": "26320150008",
+      "real_name": "马轩容",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "2632015001",
+      "real_name": "任轩睿",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150010",
+      "real_name": "李梓赫",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150011",
+      "real_name": "李宸熙",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150012",
+      "real_name": "赵钰杰",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150013",
+      "real_name": "徐哲",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150014",
+      "real_name": "鄂禹桥",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150015",
+      "real_name": "郭旭",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150016",
+      "real_name": "云锦璇",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150017",
+      "real_name": "杨秉烨",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150018",
+      "real_name": "潘英俊",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150019",
+      "real_name": "黄祖畅",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "2632015002",
+      "real_name": "马川流",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150020",
+      "real_name": "覃鼎翔",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150021",
+      "real_name": "陆彦呈",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150022",
+      "real_name": "秦思远",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150023",
+      "real_name": "石祖娴",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150024",
+      "real_name": "杨贤逸",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150025",
+      "real_name": "梁杏安",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150026",
+      "real_name": "何嘉伟",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150027",
+      "real_name": "郇宇航",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150028",
+      "real_name": "刘畅",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150029",
+      "real_name": "马晓婷",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "2632015003",
+      "real_name": "张毓瑄",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150030",
+      "real_name": "鄢鑫",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150031",
+      "real_name": "勉晨阳",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150032",
+      "real_name": "喜保来",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150033",
+      "real_name": "胡品茹",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150034",
+      "real_name": "龙时雨",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150035",
+      "real_name": "刘林丰",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150036",
+      "real_name": "腾宇翔",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150037",
+      "real_name": "毕馨予",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150038",
+      "real_name": "孙海铭",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150039",
+      "real_name": "李姮颖",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "2632015004",
+      "real_name": "马宇轩",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150040",
+      "real_name": "段泽彬",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150041",
+      "real_name": "朱建森",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150042",
+      "real_name": "龙楚豪",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150043",
+      "real_name": "侯宇",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150044",
+      "real_name": "王奎发",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150045",
+      "real_name": "牟一诚",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150046",
+      "real_name": "张宇乐",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150047",
+      "real_name": "朱锐宸",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150048",
+      "real_name": "田裕然",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150049",
+      "real_name": "李佳馨",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "2632015005",
+      "real_name": "杨玚",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150050",
+      "real_name": "周映彤",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150051",
+      "real_name": "黎晗曦",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150052",
+      "real_name": "曾小新",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150053",
+      "real_name": "姚瑶",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150054",
+      "real_name": "姚旭航",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150055",
+      "real_name": "王宇航",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150056",
+      "real_name": "王浩键",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150057",
+      "real_name": "宋煜城",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150058",
+      "real_name": "马瑞杰",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150059",
+      "real_name": "马皓俊",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "2632015006",
+      "real_name": "马学祺",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150060",
+      "real_name": "李泽华",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150061",
+      "real_name": "李雯媛",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150062",
+      "real_name": "黄羽翯",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150063",
+      "real_name": "马明梅",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150064",
+      "real_name": "段亦乐",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150065",
+      "real_name": "罗强午",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150066",
+      "real_name": "木扎怕尔·木那机丁",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150067",
+      "real_name": "阿尔法提·艾尔肯",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150068",
+      "real_name": "努日曼·依布拉音",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150069",
+      "real_name": "祖拉莱·阿不力孜",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "2632015007",
+      "real_name": "马博阳",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150070",
+      "real_name": "宋歌",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150071",
+      "real_name": "叶力纳尔",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150072",
+      "real_name": "赛甫丁·赛依达力木",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150073",
+      "real_name": "帕如克·阿不都克力木",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150074",
+      "real_name": "吾丽帕尼·居马艾力",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150075",
+      "real_name": "艾迪艳·热布哈提",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150076",
+      "real_name": "吾勒盘·对生",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150077",
+      "real_name": "阿依盖热木·塞依提江",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150078",
+      "real_name": "怕克扎提·尼加提",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150079",
+      "real_name": "玛迪娜·哈依拉提",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "2632015008",
+      "real_name": "马轩容",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150080",
+      "real_name": "马合江·米旦",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150081",
+      "real_name": "叶德力·叶尔肯",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150082",
+      "real_name": "加沙拉提·哈尔肯",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150083",
+      "real_name": "迪娜拉·叶尔江",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150084",
+      "real_name": "恩珠·赛力克别克",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150085",
+      "real_name": "努尔多拉·沙依兰别克",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150086",
+      "real_name": "达吾然·开赛尔",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150087",
+      "real_name": "王吉",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150088",
+      "real_name": "道力刚",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150089",
+      "real_name": "排黑尔丁·普拉提",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "2632015009",
+      "real_name": "李硕",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150090",
+      "real_name": "麦合丽娅·拜合提亚",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150091",
+      "real_name": "阿迪拉·阿不拉",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150092",
+      "real_name": "阿巴斯·阿力木",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150093",
+      "real_name": "艾力喀木·艾海提江",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150094",
+      "real_name": "迪力扎提·肖开提",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150095",
+      "real_name": "阿卜杜拉·穆太力普",
+      "manual_submitted": false
+    },
+    {
+      "student_no": "26320150096",
+      "real_name": "米合尔努尔·托乎尼亚孜",
+      "manual_submitted": false
+    }
+  ]
+}

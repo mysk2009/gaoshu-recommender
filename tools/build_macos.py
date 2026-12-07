@@ -101,6 +101,17 @@ def prepare_manifest(version):
     return manifest
 
 
+def prepare_qbank_version(version):
+    run(
+        [
+            sys.executable,
+            str(ROOT / "tools" / "write_qbank_version.py"),
+            "--version",
+            version,
+        ]
+    )
+
+
 def find_app():
     candidates = sorted(DIST.rglob(APP_NAME))
     if len(candidates) != 1:
@@ -125,26 +136,19 @@ def validate_app(app, expected_arch):
             % (expected_arch, actual_arch)
         )
 
-    contents = app / "Contents"
-    resources = contents / "Resources"
-    frameworks = contents / "Frameworks"
-    manifest_path = resources / "runtime/manifest.json"
-    web_root = resources / "web/dist"
-    if not manifest_path.is_file():
-        raise SystemExit("bundled runtime manifest missing: %s" % manifest_path)
-    if not web_root.is_dir():
-        raise SystemExit("bundled web/dist missing: %s" % web_root)
-    runtime_root = manifest_path.parent
-    for relative in ("runtime", "web/dist"):
-        launch_path = frameworks / relative
-        if not launch_path.exists():
-            raise SystemExit("bundle runtime link missing: %s" % launch_path)
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifests = sorted((app / "Contents").rglob("runtime/manifest.json"))
+    if len(manifests) != 1:
+        raise SystemExit("expected one bundled runtime manifest")
+    manifest = json.loads(manifests[0].read_text(encoding="utf-8"))
+    runtime_root = manifests[0].parent
+    web_roots = sorted((app / "Contents").rglob("web/dist"))
+    if len(web_roots) != 1:
+        raise SystemExit("expected one bundled web/dist")
     required = (
         runtime_root / "app" / "__init__.py",
         runtime_root / "app" / "main.py",
         runtime_root / "app" / "routes_update.py",
-        web_root / "index.html",
+        web_roots[0] / "index.html",
     )
     missing = [str(path) for path in required if not path.is_file()]
     if missing:
@@ -152,6 +156,7 @@ def validate_app(app, expected_arch):
     if int(manifest.get("file_count") or len(manifest.get("files") or [])) < 100:
         raise SystemExit("bundled manifest unexpectedly small")
 
+    frameworks = app / "Contents" / "Frameworks"
     dependency_files = list(frameworks.rglob("*")) if frameworks.is_dir() else []
     if not any(
         path.suffix in {".dylib", ".so"} or path.name == "Python.framework"
@@ -165,8 +170,8 @@ def validate_app(app, expected_arch):
     return {
         "executable": executable,
         "manifest": manifest,
-        "manifest_path": manifest_path,
-        "web_root": web_root,
+        "manifest_path": manifests[0],
+        "web_root": web_roots[0],
         "runtime_root": runtime_root,
         "architecture": actual_arch,
     }
@@ -213,6 +218,7 @@ def main():
             % (args.expected_arch, machine)
         )
 
+    prepare_qbank_version(version)
     manifest = prepare_manifest(version)
     icon = make_icon()
     env = os.environ.copy()

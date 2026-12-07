@@ -18,7 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app import auth, db, import_csv, paths
+from app import auth, auto_upload, db, import_csv, paths
 from app.routes_admin import router as admin_router
 from app.routes_ai import router as ai_router
 from app.routes_auth import router as auth_router
@@ -26,6 +26,7 @@ from app.routes_bank import router as bank_router
 from app.routes_client_state import router as client_state_router
 from app.routes_cloud_admin import router as cloud_admin_router
 from app.routes_export import router as export_router
+from app.routes_leaderboard import router as leaderboard_router
 from app.routes_mybank import router as mybank_router
 from app.routes_qbank import router as qbank_router
 from app.routes_study import router as study_router
@@ -37,6 +38,31 @@ SEED_FILE = os.path.join(db.DATA_DIR, "questions.csv")
 SEED_STATE = {"state": "idle", "total": 0, "done": 0, "ok": 0, "rejected": 0, "message": ""}
 _seed_lock = threading.RLock()
 _seed_thread = None
+_leaderboard_lock = threading.Lock()
+_leaderboard_thread = None
+
+
+class ImageStaticFiles(StaticFiles):
+    """按顺序从多个只读/可写目录提供图片，先找到的目录优先。"""
+
+    def __init__(self, directories, **kwargs):
+        self.directories = tuple(os.path.realpath(path) for path in directories)
+        super().__init__(directory=self.directories[0], check_dir=False, **kwargs)
+
+    def lookup_path(self, path):
+        for directory in self.directories:
+            full_path = os.path.realpath(os.path.join(directory, path))
+            try:
+                if os.path.commonpath([directory, full_path]) != directory:
+                    continue
+            except ValueError:
+                continue
+            if os.path.isfile(full_path):
+                try:
+                    return full_path, os.stat(full_path)
+                except OSError:
+                    continue
+        return "", None
 
 
 def _seed_snapshot():
@@ -87,6 +113,44 @@ def _start_seed_worker():
         return True
 
 
+def _leaderboard_worker():
+    try:
+        if db.leaderboard_snapshot_exists(db.today_str()):
+            return
+        result = db.rebuild_leaderboard()
+        print(
+            "[leaderboard] 已生成 %s：%d 行，耗时 %d ms"
+            % (result["snapshot_date"], result["rows"], result["elapsed_ms"]),
+            flush=True,
+        )
+    except Exception as exc:
+        print("[leaderboard] 后台生成失败：%s" % exc, flush=True)
+
+
+def _start_leaderboard_worker():
+    """Start one non-blocking rebuild when today's snapshot is absent."""
+    global _leaderboard_thread
+    try:
+        if db.leaderboard_snapshot_exists(db.today_str()):
+            return False
+    except Exception as exc:
+        print("[leaderboard] 检查今日快照失败：%s" % exc, flush=True)
+        return False
+    with _leaderboard_lock:
+        if (
+            _leaderboard_thread is not None
+            and _leaderboard_thread.is_alive()
+        ):
+            return False
+        _leaderboard_thread = threading.Thread(
+            target=_leaderboard_worker,
+            name="leaderboard-rebuild",
+            daemon=True,
+        )
+        _leaderboard_thread.start()
+        return True
+
+
 def seed_if_empty():
     paths.ensure_runtime_files()
     db.init_db()
@@ -106,6 +170,27 @@ async def lifespan(app: FastAPI):
         SEED_STATE.update(state="idle", total=0, done=0, ok=0, rejected=0, message="")
     seed_if_empty()
     db.prune_import_previews()
+    _start_leaderboard_worker()
+    auto_upload.start_auto_upload_worker()
+    try:
+        local_image_count = sum(
+            1 for entry in os.scandir(paths.IMAGES_DIR)
+            if entry.is_file()
+        )
+    except OSError:
+        local_image_count = 0
+    try:
+        bundled_image_count = sum(
+            1 for entry in os.scandir(os.path.join(DIST_DIR, "images"))
+            if entry.is_file()
+        )
+    except OSError:
+        bundled_image_count = 0
+    print(
+        "images: %d 张（本机 %d 张 / 随包 %d 张）"
+        % (local_image_count + bundled_image_count, local_image_count, bundled_image_count),
+        flush=True,
+    )
     tok = auth.admin_token()
     c = db.counts()
     print("[start] 题库 %d 道 / 用户 %d / 作答 %d" % (c["questions"], c["users"], c["attempts"]))
@@ -250,6 +335,7 @@ app.include_router(bank_router)
 app.include_router(auth_router)
 app.include_router(ai_router)
 app.include_router(export_router)
+app.include_router(leaderboard_router)
 app.include_router(admin_router)
 app.include_router(study_router)
 app.include_router(cloud_admin_router)
@@ -262,7 +348,11 @@ if os.path.isdir(os.path.join(DIST_DIR, "assets")):
     app.mount("/assets", StaticFiles(directory=os.path.join(DIST_DIR, "assets")), name="assets")
 
 os.makedirs(paths.IMAGES_DIR, exist_ok=True)
-app.mount("/images", StaticFiles(directory=paths.IMAGES_DIR), name="images")
+app.mount(
+    "/images",
+    ImageStaticFiles([paths.IMAGES_DIR, os.path.join(DIST_DIR, "images")]),
+    name="images",
+)
 
 
 @app.get("/{full_path:path}")

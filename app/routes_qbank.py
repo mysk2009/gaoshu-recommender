@@ -11,29 +11,60 @@ import requests
 from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel
 
-from app import auth, db
+from app import auth, auto_upload, db, paths, qbank_images
 
 
 router = APIRouter()
 QBANK_FIELDS = db.QBANK_PAYLOAD_FIELDS
-REQUEST_TIMEOUT = 20
+# 云端数据库位于境外（Neon 新加坡），单请求实测 20–30 秒。
+REQUEST_TIMEOUT = 120
 
 
-def qbank_upload_attempts(user_id):
+def _level_of(question_id):
+    """取题目的难度档（0～5）；查不到就返回 None，云端会按 0 算。"""
+    try:
+        row = db.get_question(str(question_id))
+    except Exception:  # noqa: BLE001 - 难度缺失不能影响上传
+        return None
+    if not row:
+        return None
+    try:
+        level = int(row.get("level"))
+    except (TypeError, ValueError):
+        return None
+    return level if 0 <= level <= 5 else None
+
+
+def qbank_upload_attempts(user_id, after_attempt_id=0):
     """Prepare local attempts for qbank upload, leaving student questions local."""
     items = []
-    for row in db.attempts_of(user_id, limit=1000000):
+    level_cache = {}
+    try:
+        after_attempt_id = max(0, int(after_attempt_id or 0))
+    except (TypeError, ValueError):
+        after_attempt_id = 0
+    with db.conn() as connection:
+        rows = connection.execute(
+            "SELECT * FROM attempts WHERE user_id=? AND id>? ORDER BY id DESC",
+            (user_id, after_attempt_id),
+        ).fetchall()
+    for raw_row in rows:
+        row = dict(raw_row)
         if str(row.get("question_id") or "").startswith("STU-"):
             continue
+        qid = row["question_id"]
+        if qid not in level_cache:
+            level_cache[qid] = _level_of(qid)
         items.append(
             {
                 "attempt_id": str(row["id"]),
-                "qid": row["question_id"],
+                "qid": qid,
                 "correct": 1 if row["result"] == "right" else 0,
                 "use_sec": row["seconds"],
                 "error_type": row.get("error_type") or "",
                 "ts": row["created_at"],
                 "source": row["source"],
+                "level": level_cache[qid],
             }
         )
     return items
@@ -50,6 +81,26 @@ def qbank_upload_attempts_view(authorization: str = Header(None)):
     if user_id is None:
         raise HTTPException(401, "请先登录")
     return {"items": qbank_upload_attempts(user_id)}
+
+
+@router.get("/api/qbank/auto_upload_status")
+def qbank_auto_upload_status():
+    return auto_upload.read_status()
+
+
+class ManualAutoUploadIn(BaseModel):
+    count: int = 0
+
+
+@router.post("/api/qbank/auto_upload_manual")
+def qbank_auto_upload_manual(
+    body: ManualAutoUploadIn,
+    authorization: str = Header(None),
+):
+    user_id = auth.user_id_from(authorization)
+    if user_id is None:
+        raise HTTPException(401, "请先登录")
+    return auto_upload.mark_manual_success(user_id, body.count)
 
 
 class PublishNowIn(BaseModel):
@@ -81,6 +132,14 @@ class ApplyGlobalIn(BaseModel):
 
 class SwitchClassIn(BaseModel):
     class_code: str = ""
+
+
+class SyncImagesFromCloudIn(BaseModel):
+    cloud_base: str
+    class_code: str
+    secret: str
+    names: list[str]
+    owner_user_id: int
 
 
 def _question_hash(question):
@@ -325,6 +384,10 @@ def qbank_pending(
     return {
         "ok": True,
         "class_code": class_code,
+        "count": counts["total"],
+        "add": counts["add"],
+        "update": counts["update"],
+        "remove": counts["remove"],
         "counts": counts,
         "items": [
             {"qid": item["qid"], "action": item["action"]}
@@ -367,6 +430,13 @@ def qbank_publish_now(
 
     session = requests.Session()
     session.trust_env = False
+    image_result = {
+        "available": True,
+        "uploaded": 0,
+        "failed": [],
+        "local_missing": [],
+        "message": "",
+    }
     try:
         token = _enter_cloud(session, cloud_base, class_code, secret)
         seq_max = 0
@@ -389,6 +459,17 @@ def qbank_publish_now(
                 changes,
             )
             batches += 1
+        try:
+            image_result = qbank_images.upload_missing_images(
+                session,
+                cloud_base,
+                pending,
+                params={"class_code": class_code},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        except Exception:
+            # 图片是题库记录的附加资产，上传失败不能回滚已经成功的发布。
+            image_result["available"] = False
     except HTTPException:
         raise
     except requests.RequestException as exc:
@@ -412,6 +493,11 @@ def qbank_publish_now(
         "counts": counts,
         "seq_max": seq_max,
         "batches": batches,
+        "image_uploaded": image_result["uploaded"],
+        "image_upload_failed": len(image_result["failed"]),
+        "image_upload_failures": image_result["failed"],
+        "image_local_missing": image_result["local_missing"],
+        "image_message": image_result["message"],
     }
 
 
@@ -468,6 +554,13 @@ def qbank_publish_global(
     session.trust_env = False
     seq_max = 0
     batches = 0
+    image_result = {
+        "available": True,
+        "uploaded": 0,
+        "failed": [],
+        "local_missing": [],
+        "message": "",
+    }
     try:
         for start in range(0, len(pending), limit):
             chunk = pending[start:start + limit]
@@ -494,6 +587,17 @@ def qbank_publish_global(
             except Exception as exc:
                 raise HTTPException(502, "云端返回格式不对") from exc
             batches += 1
+        try:
+            image_result = qbank_images.upload_missing_images(
+                session,
+                cloud_base,
+                pending,
+                params={},
+                headers={"X-Admin-Token": cloud_admin_token},
+            )
+        except Exception:
+            # 图片接口是兼容性增量；旧云端或临时故障不能影响题目发布。
+            image_result["available"] = False
     except HTTPException:
         raise
     except requests.RequestException as exc:
@@ -513,6 +617,11 @@ def qbank_publish_global(
         "seq_max": seq_max,
         "batches": batches,
         "scope": "all",
+        "image_uploaded": image_result["uploaded"],
+        "image_upload_failed": len(image_result["failed"]),
+        "image_upload_failures": image_result["failed"],
+        "image_local_missing": image_result["local_missing"],
+        "image_message": image_result["message"],
     }
 
 
@@ -661,6 +770,24 @@ def qbank_version():
     return db.qbank_version()
 
 
+@router.get("/api/qbank/upgrade_status")
+def qbank_upgrade_status():
+    """Return a startup qbank-upgrade failure so the UI can surface it."""
+    return paths.qbank_upgrade_status()
+
+
+@router.post("/api/qbank/upgrade_retry")
+def qbank_upgrade_retry():
+    """Retry the packaged qbank upgrade from the first-run UI."""
+    changed = paths._upgrade_qbank_if_needed()
+    status = paths.qbank_upgrade_status()
+    return {
+        **status,
+        "changed": bool(changed),
+        "total": int(db.count_questions(student_view=False)),
+    }
+
+
 @router.post("/api/qbank/apply_global")
 def qbank_apply_global(
     body: ApplyGlobalIn,
@@ -677,6 +804,54 @@ def qbank_apply_global(
         "applied": result["applied"],
         "failed": result["failed"],
         "applied_global_seq": result["seq"],
+    }
+
+
+@router.post("/api/qbank/images/sync_from_cloud")
+def qbank_images_sync_from_cloud(
+    body: SyncImagesFromCloudIn,
+    authorization: Optional[str] = Header(None),
+):
+    auth.require_self(authorization, body.owner_user_id)
+    cloud_base = (body.cloud_base or "").strip().rstrip("/")
+    class_code = (body.class_code or "").strip().upper()
+    secret = (body.secret or "").strip()
+    if not cloud_base.startswith(("http://", "https://")):
+        raise HTTPException(400, "云端地址要以 http:// 或 https:// 开头")
+    if not class_code:
+        raise HTTPException(400, "班级码不能为空")
+    if not secret:
+        raise HTTPException(400, "班级口令不能为空")
+
+    session = requests.Session()
+    session.trust_env = False
+    try:
+        result = qbank_images.download_missing_images(
+            session,
+            cloud_base,
+            body.names,
+            params={"class_code": class_code},
+            headers={"X-Class-Secret": secret},
+        )
+    except Exception:
+        result = {
+            "available": False,
+            "downloaded": 0,
+            "failed": [],
+            "remote_missing": [],
+            "message": "",
+        }
+    finally:
+        session.close()
+
+    return {
+        "ok": True,
+        "available": result["available"],
+        "downloaded": result["downloaded"],
+        "failed": len(result["failed"]),
+        "failed_names": result["failed"],
+        "remote_missing": result["remote_missing"],
+        "message": result["message"],
     }
 
 
