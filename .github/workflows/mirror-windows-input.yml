@@ -16,22 +16,31 @@ jobs:
         env:
           SOURCE_URL: ${{ inputs.source_url }}
         run: |
-          curl -L --fail --retry 8 --retry-all-errors --retry-delay 5 -o setup.exe "$SOURCE_URL"
-          stat -c 'downloaded_size=%s' setup.exe
+          curl -L --fail --retry 8 --retry-all-errors --retry-delay 5 -o GaoshuTiku-Setup.exe "$SOURCE_URL"
+          stat -c 'downloaded_size=%s' GaoshuTiku-Setup.exe
       - name: Verify expected size
         env:
           EXPECTED_SIZE: ${{ inputs.expected_size }}
         run: |
-          SIZE=$(stat -c%s setup.exe)
+          SIZE=$(stat -c%s GaoshuTiku-Setup.exe)
           test "$SIZE" = "$EXPECTED_SIZE"
           echo "verified_size=$SIZE"
+      - name: Delete old and stray assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mapfile -t IDS < <(gh api "repos/${{ github.repository }}/releases/tags/v2.0" --jq '.assets[] | select(.name=="GaoshuTiku-Setup.exe" or .name=="setup.exe") | .id')
+          for ID in "${IDS[@]}"; do gh api -X DELETE "repos/${{ github.repository }}/releases/assets/$ID"; done
       - name: Upload release asset
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload v2.0 setup.exe#GaoshuTiku-Setup.exe --clobber --repo "${{ github.repository }}"
+          gh release upload v2.0 GaoshuTiku-Setup.exe --clobber --repo "${{ github.repository }}"
       - name: Verify release asset
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EXPECTED_SIZE: ${{ inputs.expected_size }}
         run: |
           gh api "repos/${{ github.repository }}/releases/tags/v2.0" --jq '.assets[] | select(.name=="GaoshuTiku-Setup.exe") | {id,name,size,state}'
+          SIZE=$(gh api "repos/${{ github.repository }}/releases/tags/v2.0" --jq '.assets[] | select(.name=="GaoshuTiku-Setup.exe") | .size')
+          test "$SIZE" = "$EXPECTED_SIZE"
