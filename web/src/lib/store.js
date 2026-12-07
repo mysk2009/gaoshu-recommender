@@ -2,6 +2,12 @@
 
 const USER_KEY = "gs_user";
 const LLM_KEY = "gs_llm";
+const AI_WEB_KEY = "gs_ai_web";
+const AI_THINKING_KEYS = {
+  home: "gs_ai_thinking_home",
+  practice: "gs_ai_thinking_practice",
+  review: "gs_ai_thinking_review",
+};
 const ADMIN_KEY = "gs_admin";
 const SET_KEY = "gs_practice";
 const SYNC_SETTINGS_KEY = "gs_sync_settings";
@@ -58,6 +64,15 @@ export const setTeacherCloudBaseSetting = (base) => write(TEACHER_CLOUD_BASE_KEY
 export const getLlm = () => read(LLM_KEY, { key: "", base: "", model: "" });
 export const setLlm = (v) => write(LLM_KEY, v);
 export const clearLlm = () => write(LLM_KEY, null);
+export const getAiWeb = () => Boolean(read(AI_WEB_KEY, false));
+export const setAiWeb = (value) => write(AI_WEB_KEY, Boolean(value));
+export const getAiThinking = (panel) => Boolean(
+  read(AI_THINKING_KEYS[panel] || AI_THINKING_KEYS.home, false),
+);
+export const setAiThinking = (panel, value) => write(
+  AI_THINKING_KEYS[panel] || AI_THINKING_KEYS.home,
+  Boolean(value),
+);
 
 function notifyAdmin() {
   try { window.dispatchEvent(new Event("gs-admin-change")); } catch (e) { /* 忽略 */ }
@@ -291,16 +306,43 @@ export function getStudentQbankSettings() {
   const saved = read(SYNC_SETTINGS_KEY, { address: "", classCode: "" });
   const classCode = String(saved?.classCode || "").trim().toUpperCase();
   const secret = rawText(saved?.secret || readRawLocal("gaoshu.syncSecret"));
-  const studentNo = rawText(readRawLocal("gaoshu.syncStudentNo"));
-  const realName = rawText(readRawLocal("gaoshu.syncRealName"));
+  const studentNo = rawText(saved?.studentNo || readRawLocal("gaoshu.syncStudentNo"));
+  const realName = rawText(saved?.realName || readRawLocal("gaoshu.syncRealName"));
+  const personal = saved?.personal === true || readRawLocal("gaoshu.syncPersonal") === "1";
   return {
     address: String(saved?.address || "").trim(),
     classCode,
     secret,
     studentNo,
     realName,
-    configured: Boolean(classCode && secret),
+    personal,
+    configured: Boolean((classCode && secret) || personal),
   };
+}
+
+export function getSyncBackupSettings() {
+  const settings = getStudentQbankSettings();
+  return {
+    address: settings.address,
+    classCode: settings.classCode,
+    secret: settings.secret,
+    studentNo: settings.studentNo,
+    realName: settings.realName,
+    personal: settings.personal,
+    deviceUuid: getSyncDeviceUuid(),
+  };
+}
+
+export function setStudentQbankPersonal(on) {
+  const value = on ? "1" : "";
+  mem.set("gaoshu.syncPersonal", value);
+  try {
+    localStorage.setItem("gaoshu.syncPersonal", value);
+    notifyClientState();
+    return true;
+  } catch (e) {
+    return false;
+  }
 }
 
 export function getQbankLastSubmitAttemptId() {

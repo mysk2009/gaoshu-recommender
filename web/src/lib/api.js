@@ -94,6 +94,7 @@ export const isAuthExpired = (err) => !!err && err.code === "auth_expired";
 
 async function request(path, {
   method = "GET", params, body, headers = {}, blob = false, noAuth = false,
+  form = false,
 } = {}) {
   let url = path;
   if (params) {
@@ -115,8 +116,12 @@ async function request(path, {
   }
   const sentAuth = !!opt.headers.Authorization;
   if (body !== undefined) {
-    opt.body = JSON.stringify(body);
-    opt.headers = { ...JSON_HEADERS, ...opt.headers };
+    if (form) {
+      opt.body = body;
+    } else {
+      opt.body = JSON.stringify(body);
+      opt.headers = { ...JSON_HEADERS, ...opt.headers };
+    }
   }
   let res;
   try {
@@ -150,6 +155,8 @@ export const post = (path, body, headers) => request(path, { method: "POST", bod
 export const put = (path, body, headers) => request(path, { method: "PUT", body, headers });
 export const patch = (path, body, headers) => request(path, { method: "PATCH", body, headers });
 export const del = (path, headers) => request(path, { method: "DELETE", headers });
+const postForm = (path, body, headers) =>
+  request(path, { method: "POST", body, headers, form: true });
 
 // Local single-user state backup.
 const withoutCloudTeacherSession = (state) => (
@@ -175,8 +182,23 @@ export const seedStatus = () => get("/api/seed/status");
 export const submitAttempt = (data) => post("/api/attempts", data);
 export const markViewed = (attemptId, userId) => post(`/api/attempts/${attemptId}/viewed`, { user_id: userId });
 export const profile = (userId) => get("/api/profile", { user_id: userId });
+export const leaderboard = (limit = 20, userId, opts = {}) => {
+  const address = normalizeSyncAddress(opts.address || "");
+  const path = address ? `${address}/api/leaderboard` : "/api/leaderboard";
+  return get(path, {
+    limit,
+    user_id: userId,
+    ...(opts.scope === "class" && opts.classCode
+      ? { scope: "class", class_code: opts.classCode }
+      : { scope: "global" }),
+    device_uuid: opts.deviceUuid || "",
+  });
+};
 export const myAttempts = () => get("/api/me/attempts");
 export const qbankUploadAttempts = () => get("/api/qbank/upload_attempts");
+export const qbankAutoUploadStatus = () => get("/api/qbank/auto_upload_status");
+export const markQbankAutoUploadManual = (count) =>
+  post("/api/qbank/auto_upload_manual", { count: Number(count) || 0 });
 export const wrongbook = (userId, page = 1, size = 20) =>
   get("/api/wrongbook", { user_id: userId, page, size });
 export const dismissWrongbook = (qid, userId) =>
@@ -193,7 +215,14 @@ export const removeFavorite = (qid, userId) =>
   request(`/api/favorites/${qid}`, { method: "DELETE", params: { user_id: userId } });
 export const removeFavoritesBatch = (ids, userId) =>
   post("/api/favorites/remove", { user_id: userId, ids });
-export const recommend = (userId, n) => get("/api/recommend", { user_id: userId, n });
+export const recommend = (userId, n, opts = {}) =>
+  get("/api/recommend", {
+    user_id: userId, n,
+    types: (opts.types || []).join(","),
+    levels: (opts.levels || []).join(","),
+    source_kw: opts.sourceKw || "",
+    order: opts.order || "",
+  });
 export const savePracticeReasons = (userId, items) =>
   post("/api/practice/reasons", { user_id: userId, items });
 export const diagnostic = (userId) => get("/api/diagnostic", { user_id: userId });
@@ -213,34 +242,72 @@ const teacherAiHeaders = (token, key, base, model) => ({
   ...(token ? { Authorization: `Bearer ${token}` } : {}),
   ...aiHeaders(key, base, model),
 });
-export const aiExplain = (qid, level, key, base, model) =>
-  post("/api/ai/explain", { question_id: qid, hint_level: level }, aiHeaders(key, base, model));
-export const aiFollowup = (qid, history, question, key, base, model) =>
-  post("/api/ai/followup", { question_id: qid, history, question }, aiHeaders(key, base, model));
-export const aiRecommend = (candidates, summary, want, key, base, model) =>
-  post("/api/ai/recommend", { candidates, profile_summary: summary, want }, aiHeaders(key, base, model));
+export const aiExplain = (qid, level, key, base, model, web = false, thinking = false) =>
+  post(
+    "/api/ai/explain",
+    { question_id: qid, hint_level: level, web, thinking },
+    aiHeaders(key, base, model),
+  );
+export const aiFollowup = (
+  qid, history, question, key, base, model, web = false, thinking = false,
+) =>
+  post(
+    "/api/ai/followup",
+    { question_id: qid, history, question, web, thinking },
+    aiHeaders(key, base, model),
+  );
+export const aiRecommend = (candidates, summary, want, key, base, model,
+                            mode = "profile", plan = "", request = "") =>
+  post("/api/ai/recommend", { candidates, profile_summary: summary, want, mode, plan, request },
+       aiHeaders(key, base, model));
+export const aiMultiSolution = (
+  questionId, count, key, base, model, web = false, thinking = false,
+) =>
+  post(
+    "/api/ai/multi_solution",
+    { question_id: questionId, count, web, thinking },
+    aiHeaders(key, base, model),
+  );
+export const aiSaveMultiSolution = (questionId, solutions, headers) =>
+  post("/api/ai/save_multi_solution", { question_id: questionId, solutions }, headers);
 export const aiProfileText = (userId, key, base, model) =>
   post("/api/ai/profile_text", { user_id: userId }, aiHeaders(key, base, model));
 export const aiPing = (key, base, model) =>
   post("/api/ai/ping", {}, aiHeaders(key, base, model));   // Key 只走请求头
-export const aiReviewAnalysis = (classCode, force, key, base, model) =>
+export const aiThinkingCapability = (key, base, model) =>
+  post("/api/ai/thinking_capability", {}, aiHeaders(key, base, model));
+export const aiChat = (
+  messages, key, base, model, prompt = "", web = false, thinking = false,
+) =>
+  post("/api/ai/chat", { messages, prompt, web, thinking }, aiHeaders(key, base, model));
+export const aiExtractDocument = (file) => {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  return postForm("/api/ai/extract_document", form);
+};
+export const aiReviewAnalysis = (
+  classCode, force, key, base, model, web = false, thinking = false,
+) =>
   post(
     "/api/ai/review_analysis",
-    { class_code: classCode, force: force ? 1 : 0 },
+    { class_code: classCode, force: force ? 1 : 0, web, thinking },
     aiHeaders(key, base, model),
   );
-export const aiReviewQuestion = (classCode, qid, force, key, base, model, token) =>
+export const aiReviewQuestion = (
+  classCode, qid, force, key, base, model, token, web = false, thinking = false,
+) =>
   post(
     "/api/ai/review_question",
-    { class_code: classCode, qid, force: force ? 1 : 0 },
+    { class_code: classCode, qid, force: force ? 1 : 0, web, thinking },
     teacherAiHeaders(token, key, base, model),
   );
 export const aiReviewFollowup = (
-  classCode, question, history, analysis, key, base, model, token,
+  classCode, question, history, analysis, key, base, model, token, web = false,
+  thinking = false,
 ) =>
   post(
     "/api/ai/review_followup",
-    { class_code: classCode, question, history, analysis },
+    { class_code: classCode, question, history, analysis, web, thinking },
     teacherAiHeaders(token, key, base, model),
   );
 
@@ -729,6 +796,8 @@ export const qbankPublishGlobal = (payload) => post("/api/qbank/publish_global",
 export const qbankApply = (payload) => post("/api/qbank/apply", payload);
 export const qbankStatus = () => get("/api/qbank/status");
 export const qbankVersion = () => get("/api/qbank/version");
+export const qbankUpgradeStatus = () => get("/api/qbank/upgrade_status");
+export const retryQbankUpgrade = () => post("/api/qbank/upgrade_retry", {});
 export const appUpdateStatus = () => get("/api/app/update");
 export const checkAppUpdate = () => post("/api/app/update/check", {});
 export const applyAppUpdate = () => post("/api/app/update/apply", {});
@@ -744,6 +813,8 @@ export const qbankApplyGlobal = (changes, seq, token) =>
     { changes, seq },
     token ? { Authorization: `Bearer ${encodeToken(token)}` } : undefined,
   );
+export const qbankSyncImagesFromCloud = (payload) =>
+  post("/api/qbank/images/sync_from_cloud", payload);
 export const qbankMyReports = (userId) =>
   get("/api/qbank/my_reports", { user_id: userId });
 
@@ -943,6 +1014,21 @@ export async function getQbankUpdateInfo({
   }
 }
 
+function collectQbankImageNames(changes, names) {
+  for (const change of Array.isArray(changes) ? changes : []) {
+    const images = change?.payload?.images;
+    if (!Array.isArray(images)) continue;
+    for (const raw of images) {
+      const value = String(raw || "").trim();
+      if (!value || value.startsWith("/") || value.startsWith("\\") || /^[a-z][a-z0-9+.-]*:/i.test(value)) {
+        continue;
+      }
+      const name = value.replace(/\\/g, "/").split("/").pop();
+      if (name) names.add(name);
+    }
+  }
+}
+
 export async function applyQbankUpdates({
   address, classCode, secret, userId, token, onUpdated,
 }) {
@@ -959,6 +1045,10 @@ export async function applyQbankUpdates({
     seq: 0,
     remoteSeq: 0,
     updatedAt: "",
+    imagesDownloaded: 0,
+    imagesFailed: 0,
+    imagesUnavailable: false,
+    imageMessage: "",
   };
   if (!address) {
     return { ...result, ok: false, silent: true };
@@ -966,6 +1056,7 @@ export async function applyQbankUpdates({
 
   const authToken = String(token || getUser()?.token || "");
   const targetClassCode = String(classCode || "").trim().toUpperCase();
+  const imageNames = new Set();
   let local = null;
   try {
     local = await qbankStatus();
@@ -1025,6 +1116,7 @@ export async function applyQbankUpdates({
           seq: remoteSeq,
           owner_user_id: userId,
         });
+        collectQbankImageNames(changes, imageNames);
         result.classUpdated = Number(applied?.applied) || 0;
         result.failed += Number(applied?.failed) || 0;
         result.classSeq = Number(applied?.seq) || remoteSeq;
@@ -1054,6 +1146,7 @@ export async function applyQbankUpdates({
       }
       if (changes.length) {
         const applied = await qbankApplyGlobal(changes, remoteSeq, authToken);
+        collectQbankImageNames(changes, imageNames);
         result.globalUpdated = Number(applied?.applied) || 0;
         result.failed += Number(applied?.failed) || 0;
         result.globalSeq = Number(applied?.applied_global_seq) || remoteSeq;
@@ -1061,6 +1154,24 @@ export async function applyQbankUpdates({
     }
   } catch (err) {
     // 公共题库失败不影响已经应用成功的班级更新。
+  }
+
+  if (imageNames.size > 0 && targetClassCode && secret && userId) {
+    try {
+      const imageResult = await qbankSyncImagesFromCloud({
+        cloud_base: address,
+        class_code: targetClassCode,
+        secret,
+        names: [...imageNames],
+        owner_user_id: userId,
+      });
+      result.imagesDownloaded = Number(imageResult?.downloaded) || 0;
+      result.imagesFailed = Number(imageResult?.failed) || 0;
+      result.imagesUnavailable = imageResult?.available === false;
+      result.imageMessage = String(imageResult?.message || "");
+    } catch (err) {
+      result.imagesUnavailable = true;
+    }
   }
 
   result.updated = result.classUpdated + result.globalUpdated;
@@ -1090,11 +1201,15 @@ export async function submitQbankRecords({
   nickname,
   studentNo,
   realName,
+  personal = false,
   lastSubmitAttemptId = 0,
   token,
   onSubmitted,
 }) {
-  if (!userId || !address || !classCode || !secret) {
+  if (!userId || !address) {
+    throw new Error("先配好同步地址再提交");
+  }
+  if (!personal && (!classCode || !secret)) {
     throw new Error("先配好班级再提交");
   }
   const [attemptResult, reportResult] = await Promise.all([
@@ -1110,6 +1225,7 @@ export async function submitQbankRecords({
       created_at: String(item?.created_at || ""),
     }))
     .filter((item) => item.qid);
+  const safeNickname = String(nickname || "").trim().slice(0, 12);
   const submittedCount = countQbankPendingAttempts(attempts, lastSubmitAttemptId);
   const maxAttemptId = maxQbankAttemptId(attempts);
   const chunks = [];
@@ -1122,13 +1238,13 @@ export async function submitQbankRecords({
     await syncReceive(address, {
       class_code: classCode,
       device_uuid: deviceUuid,
-      nickname,
+      nickname: safeNickname,
       app_version: "1.10",
       student_no: studentNo,
       real_name: realName,
       attempts: chunks[index],
       ...(index === 0 ? { reports } : {}),
-    }, secret);
+    }, secret || "");
   }
 
   await onSubmitted?.({
@@ -1137,14 +1253,16 @@ export async function submitQbankRecords({
     attemptCount: attempts.length,
     reportCount: reports.length,
   });
-  const update = await applyQbankUpdates({
-    address,
-    classCode,
-    secret,
-    userId,
-    token,
-    onUpdated: null,
-  });
+  const update = personal
+    ? null
+    : await applyQbankUpdates({
+        address,
+        classCode,
+        secret,
+        userId,
+        token,
+        onUpdated: null,
+      });
   return {
     ok: true,
     submittedCount,
