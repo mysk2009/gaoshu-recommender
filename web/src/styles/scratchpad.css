@@ -1,0 +1,273 @@
+.scratchpad-fab {
+  position: fixed;
+  right: max(16px, env(safe-area-inset-right, 0px));
+  bottom: calc(var(--practice-actionbar-height, 0px) + max(16px, env(safe-area-inset-bottom, 0px)));
+  z-index: 65;
+  display: inline-flex;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid rgba(43, 91, 132, .2);
+  border-radius: 50%;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  background:
+    radial-gradient(circle at 34% 24%, rgba(255, 255, 255, .28), transparent 38%),
+    linear-gradient(145deg, #2f718b, #2b5b84);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, .26) inset,
+    0 12px 26px -12px rgba(24, 68, 91, .68);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.scratchpad-fab[hidden] {
+  display: none;
+}
+
+.scratchpad-fab::after {
+  content: "演算纸（草稿）";
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 10px);
+  width: max-content;
+  padding: 6px 9px;
+  border: 1px solid rgba(31, 58, 95, .12);
+  border-radius: 7px;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: nowrap;
+  background: rgba(255, 255, 255, .96);
+  box-shadow: 0 6px 18px -12px rgba(24, 42, 66, .48);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(4px, -50%);
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+
+.scratchpad-fab:hover::after,
+.scratchpad-fab:focus-visible::after {
+  opacity: 1;
+  transform: translate(0, -50%);
+}
+
+.scratchpad-fab svg {
+  width: 22px;
+  height: 22px;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.scratchpad-fab:active {
+  transform: scale(.94);
+}
+
+html.gs-scratchpad-open,
+html.gs-scratchpad-open body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+.scratchpad-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: none;
+  color: #253d45;
+  background-color: rgba(255, 255, 255, .06);
+  background-image:
+    linear-gradient(rgba(45, 104, 125, .045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(45, 104, 125, .045) 1px, transparent 1px);
+  background-size: 32px 32px;
+  overscroll-behavior: contain;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.scratchpad-layer.is-open {
+  display: block;
+}
+
+.scratchpad-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  z-index: 0;
+  background: transparent;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.scratchpad-toolbar {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  z-index: 2;
+  display: flex;
+  width: min(calc(100% - 24px), 860px);
+  height: 48px;
+  padding: 5px 7px;
+  border: 1px solid rgba(50, 111, 129, .2);
+  border-radius: 15px;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  color: #253d45;
+  background: rgba(249, 253, 254, .78);
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, .88) inset,
+    0 12px 28px -20px rgba(22, 72, 91, .52);
+  transform: translateX(-50%);
+  -webkit-backdrop-filter: blur(16px) saturate(155%);
+  backdrop-filter: blur(16px) saturate(155%);
+  scrollbar-width: none;
+  touch-action: pan-x;
+}
+
+.scratchpad-toolbar::-webkit-scrollbar {
+  display: none;
+}
+
+.scratchpad-tool,
+.scratchpad-color,
+.scratchpad-width {
+  display: inline-flex;
+  min-width: 0;
+  min-height: 36px;
+  margin: 0;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: #36535c;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.scratchpad-tool svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.scratchpad-tool.is-close {
+  color: #fff;
+  background: #244f72;
+}
+
+.scratchpad-tool.is-close span {
+  font-size: 20px;
+  font-weight: 400;
+  line-height: .8;
+}
+
+.scratchpad-tool.is-danger {
+  color: #9c4f36;
+}
+
+.scratchpad-tool.is-selected,
+.scratchpad-color.is-selected,
+.scratchpad-width.is-selected {
+  border-color: rgba(43, 91, 132, .28);
+  color: #24506f;
+  background: rgba(43, 91, 132, .1);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .62) inset;
+}
+
+.scratchpad-divider {
+  width: 1px;
+  height: 22px;
+  flex: none;
+  margin: 0 2px;
+  background: rgba(53, 94, 107, .18);
+}
+
+.scratchpad-options {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.scratchpad-color {
+  width: 34px;
+  padding: 0;
+}
+
+.scratchpad-color i {
+  width: 17px;
+  height: 17px;
+  border: 2px solid rgba(255, 255, 255, .9);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(29, 58, 67, .24);
+}
+
+.scratchpad-width {
+  width: 32px;
+  padding: 0 5px;
+  font-size: 11px;
+}
+
+.scratchpad-shortcuts {
+  margin-left: auto;
+  padding: 0 8px 0 10px;
+  flex: none;
+  color: rgba(54, 83, 92, .62);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.scratchpad-status {
+  position: absolute;
+  top: 64px;
+  left: 50%;
+  z-index: 3;
+  width: max-content;
+  max-width: calc(100% - 28px);
+  padding: 6px 11px;
+  border-radius: 999px;
+  color: #7d402d;
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: center;
+  background: rgba(255, 248, 243, .92);
+  box-shadow: 0 6px 20px -14px rgba(72, 38, 25, .5);
+  transform: translateX(-50%);
+}
+
+@media (max-width: 720px) {
+  .scratchpad-toolbar {
+    left: 10px;
+    width: calc(100% - 20px);
+    transform: none;
+  }
+
+  .scratchpad-shortcuts {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scratchpad-fab::after {
+    transition: none;
+  }
+}
