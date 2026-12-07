@@ -34,6 +34,10 @@ def write_json(path, payload):
     os.replace(temp, target)
 
 
+def file_url(base_url, rel_path):
+    return f"{base_url.rstrip('/')}/{quote(rel_path)}"
+
+
 def collect_files(release, base_url=""):
     files = []
     sources = (
@@ -61,14 +65,27 @@ def collect_files(release, base_url=""):
             relative = (
                 PurePosixPath(relative_prefix) / PurePosixPath(*relative_parts)
             ).as_posix()
+            digest = sha256(path)
             item = {
                 "path": relative,
                 "size": path.stat().st_size,
-                "sha256": sha256(path),
+                "sha256": digest,
             }
             if base_url:
-                item["url"] = base_url.rstrip("/") + "/" + quote(relative)
+                item["url"] = file_url(base_url, relative)
             files.append(item)
+    # 根目录的更新器本体不在 sources 里，单独收进清单，避免更新时遗漏。
+    root_updater = release / "remote_update.py"
+    if root_updater.is_file() and root_updater.stat().st_size > 0:
+        relative = "remote_update.py"
+        item = {
+            "path": relative,
+            "size": root_updater.stat().st_size,
+            "sha256": sha256(root_updater),
+        }
+        if base_url:
+            item["url"] = file_url(base_url, relative)
+        files.append(item)
     files.sort(key=lambda item: item["path"])
     return files
 
@@ -110,6 +127,11 @@ def main():
         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
     )
 
+    # 更新器本体也要能远程更新：它不在 app/ 下，单独带上
+    root_updater = app_dir.parent / "remote_update.py"
+    if root_updater.is_file():
+        shutil.copy2(root_updater, release / "remote_update.py")
+
     files = collect_files(release, args.base_url.rstrip("/"))
     payload = {
         "schema": 1,
@@ -119,6 +141,9 @@ def main():
     }
     manifest_path = release / "latest.json"
     write_json(manifest_path, payload)
+    manifest_text = manifest_path.read_text(encoding="utf-8")
+    if "cdn.jsdelivr.net" in manifest_text.lower():
+        raise SystemExit("manifest contains forbidden cdn.jsdelivr.net URL")
 
     if args.manifest_url:
         write_json(
@@ -153,7 +178,11 @@ def main():
             path
             for path in before
             if path not in after_paths
-            and (path.startswith("app/") or path.startswith("web/dist/"))
+            and (
+                path.startswith("app/")
+                or path.startswith("web/dist/")
+                or path == "remote_update.py"
+            )
         )
 
     print("RELEASE_DIR=%s" % release)

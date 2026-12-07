@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 import remote_update
+import build_exe
 
 
 BUILDER_PATH = Path(__file__).resolve().parents[1] / "tools" / "build_update_manifest.py"
@@ -103,7 +104,6 @@ class RemoteUpdateTests(unittest.TestCase):
         self.install = self.base / "install"
         self.remote = self.base / "remote"
         self.state = self.base / "state"
-        self.web_dist = self.install / "_internal/web/dist"
         QuietHandler.requests = []
         handler = lambda *args, **kwargs: QuietHandler(  # noqa: E731
             *args, directory=str(self.remote), **kwargs
@@ -124,8 +124,6 @@ class RemoteUpdateTests(unittest.TestCase):
                 "GS_UPDATE_MANIFEST_URL": self.manifest_url,
                 "GS_UPDATE_STATE_DIR": str(self.state),
                 "GS_RUNTIME_ROOT": str(self.install / "runtime"),
-                "GS_WEB_DIST_ROOT": str(self.web_dist),
-                "GS_USER_DATA_ROOT": str(self.base / "user-data"),
                 "GS_UPDATE_SUPPRESS_RESTART": "1",
             },
             clear=False,
@@ -474,6 +472,91 @@ class UpdateManifestBuilderTests(unittest.TestCase):
             [item["path"] for item in files],
         )
         self.assertTrue(all(item["size"] > 0 for item in files))
+
+
+class UpdateConfigTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.old_install = remote_update._install_root_override
+        self.old_runtime = remote_update._runtime_root_override
+        remote_update.configure(
+            install_root=str(self.root),
+            runtime_dir=str(self.root / "runtime"),
+        )
+        self.env = mock.patch.dict(os.environ, {}, clear=False)
+        self.env.start()
+        for name in ("GS_UPDATE_CONFIG", "GS_UPDATE_MANIFEST_URL"):
+            os.environ.pop(name, None)
+
+    def tearDown(self):
+        self.env.stop()
+        remote_update.configure(
+            install_root=self.old_install,
+            runtime_dir=self.old_runtime,
+        )
+        self.temp.cleanup()
+
+    def test_uses_explicit_update_config(self):
+        config_path = self.root / "update_config.json"
+        config_path.write_text(
+            json.dumps(
+                {
+                    "manifest_url": "https://config.example/latest.json",
+                    "auto_check": False,
+                    "auto_apply": False,
+                    "auto_restart": True,
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        config = remote_update.load_config()
+
+        self.assertEqual(
+            "https://config.example/latest.json", config["manifest_url"]
+        )
+        self.assertEqual(str(config_path), config["config_path"])
+        self.assertFalse(config["auto_check"])
+        self.assertFalse(config["auto_apply"])
+        self.assertTrue(config["auto_restart"])
+
+    def test_missing_update_config_uses_builtin_default(self):
+        config = remote_update.load_config()
+
+        self.assertEqual(remote_update.DEFAULT_MANIFEST_URL, config["manifest_url"])
+        self.assertEqual(
+            "https://gaoshu-update.onrender.com/latest.json",
+            config["manifest_url"],
+        )
+
+    def test_environment_manifest_url_has_highest_priority(self):
+        (self.root / "update_config.json").write_text(
+            json.dumps({"manifest_url": "https://config.example/latest.json"}),
+            encoding="utf-8",
+        )
+        os.environ["GS_UPDATE_MANIFEST_URL"] = "https://env.example/latest.json"
+
+        config = remote_update.load_config()
+
+        self.assertEqual("https://env.example/latest.json", config["manifest_url"])
+
+    def test_build_writer_overwrites_with_utf8_without_bom(self):
+        build_dir = self.root / "dist/GaoshuTiku"
+        build_dir.mkdir(parents=True)
+        (build_dir / "update_config.json").write_text(
+            '{"manifest_url": "https://stale.example/latest.json"}',
+            encoding="utf-8",
+        )
+
+        config_path, example_path = build_exe.write_update_config(str(build_dir))
+        config_bytes = Path(config_path).read_bytes()
+        example = json.loads(Path(example_path).read_text(encoding="utf-8"))
+
+        self.assertFalse(config_bytes.startswith(b"\xef\xbb\xbf"))
+        self.assertEqual(build_exe.UPDATE_CONFIG, json.loads(config_bytes))
+        self.assertEqual(build_exe.UPDATE_CONFIG["manifest_url"], example["manifest_url"])
+        self.assertTrue(example["_comment"])
 
 
 if __name__ == "__main__":
