@@ -124,6 +124,7 @@ class RemoteUpdateTests(unittest.TestCase):
                 "GS_UPDATE_MANIFEST_URL": self.manifest_url,
                 "GS_UPDATE_STATE_DIR": str(self.state),
                 "GS_RUNTIME_ROOT": str(self.install / "runtime"),
+                "GS_WEB_DIST_ROOT": str(self.install / "_internal/web/dist"),
                 "GS_UPDATE_SUPPRESS_RESTART": "1",
             },
             clear=False,
