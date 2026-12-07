@@ -51,6 +51,24 @@ def sha256(path):
     return digest.hexdigest()
 
 
+def find_unique_bundle_path(app, pattern, label):
+    matches = []
+    seen = set()
+    for path in sorted((app / "Contents").rglob(pattern)):
+        key = os.path.normcase(os.path.realpath(path))
+        if key in seen:
+            continue
+        seen.add(key)
+        matches.append(path)
+    if len(matches) != 1:
+        rendered = ", ".join(str(path) for path in matches) or "<none>"
+        raise SystemExit(
+            "expected one bundled %s, found %d: %s"
+            % (label, len(matches), rendered)
+        )
+    return matches[0]
+
+
 def make_icon():
     source = ROOT / "assets" / "app-preview.png"
     iconset = BUILD / "GaoshuTiku.iconset"
@@ -136,19 +154,17 @@ def validate_app(app, expected_arch):
             % (expected_arch, actual_arch)
         )
 
-    manifests = sorted((app / "Contents").rglob("runtime/manifest.json"))
-    if len(manifests) != 1:
-        raise SystemExit("expected one bundled runtime manifest")
-    manifest = json.loads(manifests[0].read_text(encoding="utf-8"))
-    runtime_root = manifests[0].parent
-    web_roots = sorted((app / "Contents").rglob("web/dist"))
-    if len(web_roots) != 1:
-        raise SystemExit("expected one bundled web/dist")
+    manifest_path = find_unique_bundle_path(
+        app, "runtime/manifest.json", "runtime manifest"
+    )
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    runtime_root = manifest_path.parent
+    web_root = find_unique_bundle_path(app, "web/dist", "web/dist directory")
     required = (
         runtime_root / "app" / "__init__.py",
         runtime_root / "app" / "main.py",
         runtime_root / "app" / "routes_update.py",
-        web_roots[0] / "index.html",
+        web_root / "index.html",
     )
     missing = [str(path) for path in required if not path.is_file()]
     if missing:
@@ -170,8 +186,8 @@ def validate_app(app, expected_arch):
     return {
         "executable": executable,
         "manifest": manifest,
-        "manifest_path": manifests[0],
-        "web_root": web_roots[0],
+        "manifest_path": manifest_path,
+        "web_root": web_root,
         "runtime_root": runtime_root,
         "architecture": actual_arch,
     }
