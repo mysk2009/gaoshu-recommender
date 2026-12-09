@@ -137,6 +137,20 @@ class RemoteUpdateTests(unittest.TestCase):
         self.server.server_close()
         self.temp.cleanup()
 
+    def test_data_payload_allowlist_excludes_question_database(self):
+        self.assertEqual(
+            "app/_data_updates/update_20261209.json",
+            remote_update._validate_relative_path(
+                "app/_data_updates/update_20261209.json"
+            ),
+        )
+        self.assertEqual(
+            "data/update_20261209.json",
+            remote_update._validate_relative_path("data/update_20261209.json"),
+        )
+        with self.assertRaises(remote_update.UpdateError):
+            remote_update._validate_relative_path("data/questions.db")
+
     def wait_state(self, wanted, timeout=8):
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
@@ -171,6 +185,61 @@ class RemoteUpdateTests(unittest.TestCase):
         backups = list((self.state / "backup").glob("*/app/b.py"))
         self.assertEqual(1, len(backups))
         self.assertEqual(b"B=1\n", backups[0].read_bytes())
+
+    def test_backend_change_requests_restart_when_auto_restart_is_disabled(self):
+        initial = {"main.py": b"VALUE=1\n"}
+        changed = {"main.py": b"VALUE=2\n"}
+        prepare_runtime(self.install, initial)
+        prepare_remote(self.remote, "1.1.0", changed)
+        normalized = remote_update._fetch_manifest(self.manifest_url)
+
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("GS_UPDATE_SUPPRESS_RESTART", None)
+            remote_update._apply(
+                normalized,
+                {"auto_restart": False},
+                True,
+            )
+
+        self.assertTrue(remote_update.restart_requested())
+
+    def test_frontend_change_requests_restart_when_auto_restart_is_disabled(self):
+        initial = {"web/dist/assets/app.js": b"old();\n"}
+        changed = {"web/dist/assets/app.js": b"new();\n"}
+        prepare_runtime(self.install, initial)
+        prepare_remote(self.remote, "1.1.0", changed)
+        normalized = remote_update._fetch_manifest(self.manifest_url)
+
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("GS_UPDATE_SUPPRESS_RESTART", None)
+            remote_update._apply(
+                normalized,
+                {"auto_restart": False},
+                True,
+            )
+
+        self.assertTrue(remote_update.restart_requested())
+
+    def test_data_only_change_does_not_force_restart(self):
+        initial = {
+            "app/_data_updates/update_20261209.json": b'{"questions":[]}\n'
+        }
+        changed = {
+            "app/_data_updates/update_20261209.json": b'{"questions":[1]}\n'
+        }
+        prepare_runtime(self.install, initial)
+        prepare_remote(self.remote, "1.1.0", changed)
+        normalized = remote_update._fetch_manifest(self.manifest_url)
+
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("GS_UPDATE_SUPPRESS_RESTART", None)
+            remote_update._apply(
+                normalized,
+                {"auto_restart": False},
+                True,
+            )
+
+        self.assertFalse(remote_update.restart_requested())
 
     def test_corrupt_app_download_keeps_original_runtime(self):
         initial = {"a.py": b"A=1\n", "b.py": b"B=1\n"}

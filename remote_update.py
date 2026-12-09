@@ -29,6 +29,8 @@ SCHEMA_VERSION = 1
 ALLOWED_PREFIXES = ("app/", "web/dist/")
 # 根目录下允许单独更新的文件（精确匹配，不做前缀放行）
 ALLOWED_ROOT_FILES = ("remote_update.py",)
+ALLOWED_DATA_FILES = ("data/update_20261209.json",)
+ALLOWED_EXACT_FILES = ALLOWED_ROOT_FILES + ALLOWED_DATA_FILES
 WEB_DIST_PREFIX = "web/dist/"
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico")
@@ -631,7 +633,7 @@ def _validate_relative_path(raw):
         or "." in path.parts
         or not (
             any(text.startswith(prefix) for prefix in ALLOWED_PREFIXES)
-            or text in ALLOWED_ROOT_FILES
+            or text in ALLOWED_EXACT_FILES
         )
     ):
         raise UpdateError("清单包含不允许的文件路径：%s" % raw)
@@ -734,7 +736,7 @@ def _compare(remote):
         path for path in old_paths - new_paths
         if path and (
             any(path.startswith(prefix) for prefix in ALLOWED_PREFIXES)
-            or path in ALLOWED_ROOT_FILES
+            or path in ALLOWED_EXACT_FILES
         )
     )
     version_changed = str(previous.get("version") or "") != remote["version"]
@@ -946,6 +948,20 @@ def _apply(remote, config, auto):
         )
         return get_status()
 
+    # Backend code is already imported, and the WebView keeps serving the
+    # frontend assets it loaded at startup. Both must restart even when
+    # auto_restart is disabled. Pure data updates still respect that setting
+    # and are merged during the next normal app start.
+    restart_paths = [
+        item["path"] for item in changed
+    ] + list(removed)
+    requires_restart = any(
+        (path.startswith("app/") and path.endswith(".py"))
+        or path.startswith(WEB_DIST_PREFIX)
+        or path == "remote_update.py"
+        for path in restart_paths
+    )
+
     _set_status(
         state="available",
         message="发现新版本 %s" % remote["version"],
@@ -1090,7 +1106,7 @@ def _apply(remote, config, auto):
             warnings=warnings,
         )
         if (
-            config.get("auto_restart", True)
+            (requires_restart or config.get("auto_restart", True))
             and os.environ.get("GS_UPDATE_SUPPRESS_RESTART") != "1"
         ):
             _restart_requested.set()

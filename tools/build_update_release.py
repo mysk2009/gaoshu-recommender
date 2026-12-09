@@ -13,6 +13,7 @@ from urllib.parse import quote
 
 IGNORED_DIRS = {"__pycache__"}
 IGNORED_SUFFIXES = {".pyc"}
+DATA_UPDATE_FILES = ("app/_data_updates/update_20261209.json",)
 
 
 def sha256(path):
@@ -27,10 +28,10 @@ def write_json(path, payload):
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     temp = target.with_suffix(target.suffix + ".tmp")
-    temp.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )
+    with temp.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(
+            json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+        )
     os.replace(temp, target)
 
 
@@ -86,6 +87,20 @@ def collect_files(release, base_url=""):
         if base_url:
             item["url"] = file_url(base_url, relative)
         files.append(item)
+    # Data uses an exact allowlist, never a directory scan. In particular,
+    # data/questions.db must never become part of an update payload.
+    for relative in DATA_UPDATE_FILES:
+        path = release.joinpath(*PurePosixPath(relative).parts)
+        if not path.is_file() or path.stat().st_size == 0:
+            continue
+        item = {
+            "path": relative,
+            "size": path.stat().st_size,
+            "sha256": sha256(path),
+        }
+        if base_url:
+            item["url"] = file_url(base_url, relative)
+        files.append(item)
     files.sort(key=lambda item: item["path"])
     return files
 
@@ -115,7 +130,7 @@ def main():
     shutil.copytree(
         app_dir,
         target_app,
-        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "_data_updates"),
     )
     target_web = release / "web"
     if target_web.exists():
@@ -126,6 +141,24 @@ def main():
         target_web / "dist",
         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
     )
+
+    # Remove payloads produced by older builders so a rebuild cannot leave a
+    # stale data/ directory beside the new app-local allowlisted file.
+    target_legacy_data = release / "data"
+    if target_legacy_data.exists():
+        shutil.rmtree(target_legacy_data)
+
+    for relative in DATA_UPDATE_FILES:
+        relative_path = PurePosixPath(relative)
+        if relative_path.parts[0] == "app":
+            source = app_dir.joinpath(*relative_path.parts[1:])
+        else:
+            source = app_dir.parent.joinpath(*relative_path.parts)
+        if not source.is_file() or source.stat().st_size == 0:
+            raise SystemExit("missing data update payload: %s" % source)
+        destination = release.joinpath(*relative_path.parts)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, destination)
 
     # 更新器本体也要能远程更新：它不在 app/ 下，单独带上
     root_updater = app_dir.parent / "remote_update.py"
@@ -182,6 +215,7 @@ def main():
                 path.startswith("app/")
                 or path.startswith("web/dist/")
                 or path == "remote_update.py"
+                or path in DATA_UPDATE_FILES
             )
         )
 
@@ -193,6 +227,10 @@ def main():
     print(
         "WEB_FILES=%d"
         % sum(item["path"].startswith("web/dist/") for item in files)
+    )
+    print(
+        "DATA_FILES=%d"
+        % sum(item["path"] in DATA_UPDATE_FILES for item in files)
     )
     print("PAYLOAD_BYTES=%d" % sum(item["size"] for item in files))
     print("CHANGED_FILES=%d" % len(changed))
