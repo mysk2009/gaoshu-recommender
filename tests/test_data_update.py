@@ -104,19 +104,31 @@ class DataUpdateTests(unittest.TestCase):
             connection.execute(
                 "UPDATE questions SET stem='用户修改后的题干' WHERE id='EXT-9001'"
             )
-            connection.execute("DELETE FROM settings")
+            connection.execute(
+                "UPDATE questions SET kp_main='测试知识点',exam_year=NULL "
+                "WHERE id='EXT-9001'"
+            )
             connection.commit()
             connection.close()
 
             second = data_update.apply_data_update(db_path, update_path)
             self.assertEqual(0, second["inserted_questions"])
+            self.assertFalse(second["skipped"])
+            self.assertEqual(1, second["updated_ext_kp"])
+            self.assertEqual(1, second["updated_exam_meta"])
+
+            third = data_update.apply_data_update(db_path, update_path)
+            self.assertTrue(third["skipped"])
+            self.assertEqual("marker", third["reason"])
 
             connection = sqlite3.connect(db_path)
-            stem = connection.execute(
-                "SELECT stem FROM questions WHERE id='EXT-9001'"
-            ).fetchone()[0]
+            stem, kp, year = connection.execute(
+                "SELECT stem,kp_main,exam_year FROM questions WHERE id='EXT-9001'"
+            ).fetchone()
             connection.close()
             self.assertEqual("用户修改后的题干", stem)
+            self.assertEqual("函数概念", kp)
+            self.assertEqual(2026, year)
             knowledge_points = json.loads(
                 (root / "knowledge_points.json").read_text(encoding="utf-8")
             )
